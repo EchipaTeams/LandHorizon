@@ -1,4 +1,5 @@
 import math
+from datetime import date
 
 import numpy as np
 import pytest
@@ -249,3 +250,34 @@ def test_plot(layers):
     hole = square(28.002, 45.402, d=0.001)["coordinates"][0]
     holed = client.post("/evidence", json={"type": "Polygon", "coordinates": [ring, hole]}).json()["plot"]
     assert holed["area_ha"] == pytest.approx(big["area_ha"] - expected_ha(45.402, 0.001), abs=0.01)
+
+
+def test_overall(layers):
+    left, right = (client.post("/evidence", json=p).json()["overall"] for p in (LEFT, RIGHT))
+    assert (left["status"], left["flood"]["status"], left["terrain"]["status"]) == ("flagged",) * 3
+    assert (right["status"], right["flood"]["status"], right["terrain"]["status"]) == ("incomplete",) * 3
+    assert "score" not in left
+
+
+def test_judge():
+    flood = dict(observed_fraction=1.0, n_passes=212, flooded_fraction=0.0, cropland_share=[], algorithm_version="x",
+                 period_start=date(2024, 1, 1), period_end=date(2024, 12, 31))
+    dry = main.Flood(status="measured", flood_dates=[], **flood)
+    wet = main.Flood(status="measured", flood_dates=[date(2024, 9, 14), date(2024, 9, 21)], **flood)
+    unseen = main.Flood(status="unknown", flood_dates=[], **{**flood, "observed_fraction": 0.2, "flooded_fraction": None})
+    low, high = main.Terrain(status="measured", hand_m=2.0), main.Terrain(status="measured", hand_m=13.7)
+    nothing = main.Terrain(status="unknown", hand_m=None)
+
+    both_clear = main.judge(dry, high)  # nothing seen, plot well above the drainage
+    assert (both_clear.status, both_clear.flood.status, both_clear.terrain.status) == ("not_flagged",) * 3
+    assert "14 September 2024 – 21 September 2024" in main.judge(wet, high).flood.reasons[0]
+    assert main.judge(dry, main.Terrain(status="measured", hand_m=10.0)).terrain.status == "flagged"  # the limit itself
+    assert main.judge(wet, high).status == "flagged" and main.judge(dry, low).status == "flagged"
+    # A flagged layer next to an unknown one is incomplete, and the flagged layer still shows its flag.
+    mixed = main.judge(wet, nothing)
+    assert (mixed.status, mixed.flood.status, mixed.terrain.status) == ("incomplete", "flagged", "incomplete")
+    assert main.judge(unseen, low).status == "incomplete"
+    # Missing data never reads as low: an unknown layer next to a clear one is incomplete, not not_flagged.
+    assert main.judge(unseen, high).status == main.judge(dry, nothing).status == "incomplete"
+    # A hand-built unknown terrain with a stale height is still incomplete: status decides, not hand_m.
+    assert main.judge(dry, main.Terrain(status="unknown", hand_m=13.7)).status == "incomplete"

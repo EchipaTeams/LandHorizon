@@ -55,7 +55,7 @@ Tuesday's decisions unblock Ground (L3, L4) and the scoring (L6), so they come f
 | L4 | **Done** (25 Nov): `flood.cropland_share: float \| None`, the cropland share of the plot's flagged pixels, `null` (never 0) when nothing is flagged, flood is unknown or WorldCover has no data. Tell Ground (G3) and Website (W3) | Tue 24 | — |
 | L5 | Send the GFM helpdesk email (draft in `docs/research/briefs/4-emails.md`) | Tue 24 | — |
 | L6 | **Done** (25 Nov): no number; a status for flood, one for terrain and one for both, each with reasons; ground stays out (`architecture.md`, *Score format*) | Wed 25 | — |
-| L7 | Implement `overall` in that format: any core layer unknown gives `incomplete`, never low | Sun 29 | L6 |
+| L7 | **Done** (28 Nov): `overall` is `{status, reasons, flood, terrain}` with `flagged` / `not_flagged` / `incomplete`; terrain flagged at HAND 10 m or less; `score` removed (contract change; `architecture.md`, *Score format*) | Sun 29 | L6 |
 | L8 | Review the flood PRs, the cropland PR and the deploy; check the website repo. **Started** (25 Nov): F1 reviewed and merged (PR #15), after merging main into it and making `gfm_versions` list only the scenes that counted; #16 merged; `uv run pytest` works on main again (`checks/advisory_layer/timing_test.py` renamed to `timing_check.py`) | Thu 26 – Sat 28 | G3, G4 |
 | L9 | Decide #2: held-out windows and limits for the per-algorithm test | Sat 28 | F2 |
 | L10 | Wire the plot request end to end as [evidence-request.md](evidence-request.md) describes: the website sends `feature.geometry` to `POST /evidence` by its relative path (Vite proxy locally) and handles 200 / 422 / 503; pick the reverse proxy or CORS with the deploy (G4), never CORS `*` | Sun 29 | G4 |
@@ -66,5 +66,5 @@ Tuesday's decisions unblock Ground (L3, L4) and the scoring (L6), so they come f
 - **The gate isn't recorded anywhere.** If no segment had 3 people describe a real decision it would change, keep land buyers and say so in the pitch.
 - **The cropland field changes the contract.** W3 can't finish until G3 merges, so agree the field name early (L4).
 - **Miriam is in two segments.** If Ground runs short, Alex takes G3's pipeline part (the WorldCover cut) and Miriam the API part.
-- **Matei carries the decisions, the reviews and the API.** If L7 slips, `overall` stays the honest mock for another week; that's acceptable, a late deploy isn't.
+- **Matei carries the decisions, the reviews and the API.** L7 is done (28 Nov), so `overall` is no longer a mock.
 - **Not this week:** grouping flood dates into events, and orphan flooded passes.

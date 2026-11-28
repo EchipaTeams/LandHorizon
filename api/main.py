@@ -2,7 +2,7 @@
 
 /evidence returns, for the plot: real terrain (HAND), real flood history (Copernicus GFM) with the cropland
 share of each flood date's wet pixels (ESA WorldCover), real ground motion (EGMS) and the plot's real size.
-overall is still a fixed mock: its format waits for the customer interviews.
+overall judges flood and terrain (flagged, not_flagged or incomplete, with reasons); ground stays out of it.
 """
 import os
 from datetime import date, timedelta
@@ -36,8 +36,13 @@ TERRAIN_MIN_SHARE = 0.5
 # Below this share of the cells whose centre is inside the plot with EGMS data, ground is "unknown": one cell doesn't
 # describe a plot that holds several. Needs review: 0.5 mirrors the two above, the lead decides (L3).
 GROUND_MIN_SHARE = 0.5
+# Terrain is "flagged" when the plot's median HAND is at or under this many metres above the nearest drainage. The same
+# limit as the HAND mask in our Earth Engine flood runs (docs/flood-validation.md; MERIT Hydro 90 m there, GLO-30 here);
+# set by the lead on 28 Nov 2026 (L7).
+LOW_HAND_M = 10.0
 
 Status = Literal["measured", "unknown"]
+Flag = Literal["flagged", "not_flagged", "incomplete"]  # incomplete: a core layer is unknown, never a low risk
 Ring = Annotated[list[tuple[float, float]], Field(min_length=4)]  # closed ring: first point == last
 
 
@@ -76,10 +81,16 @@ class Terrain(BaseModel):
     hand_m: float | None
 
 
-class Overall(BaseModel):
-    status: str  # ponytail: free text until the scoring rules fix the set of values
-    score: float | None
+class Verdict(BaseModel):
+    status: Flag
     reasons: list[str]
+
+
+class Overall(BaseModel):
+    status: Flag         # incomplete if flood or terrain is, else flagged if either is, else not_flagged
+    reasons: list[str]   # the reasons of the layer(s) that decided it
+    flood: Verdict
+    terrain: Verdict
 
 
 class Evidence(BaseModel):
@@ -88,19 +99,6 @@ class Evidence(BaseModel):
     ground: Ground
     terrain: Terrain
     overall: Overall
-
-
-MOCK = Evidence(
-    plot=Plot(area_ha=0.8, n_pixels=80),
-    flood=Flood(status="measured", observed_fraction=1.0, flood_dates=[date(2024, 9, 15)], n_passes=212,
-                flooded_fraction=0.42, cropland_share=[0.6], algorithm_version="0.1",
-                period_start=date(2024, 1, 1), period_end=date(2024, 12, 31)),
-    ground=Ground(status="unknown", velocity_mm_yr=None, n_cells=0, release="2019-2023"),
-    terrain=Terrain(status="measured", hand_m=1.7),
-    # Fixed for every plot, so its reason must not claim anything about the plot's layers.
-    overall=Overall(status="incomplete", score=None,
-                    reasons=["no overall score yet: its format waits for the customer interviews"]),
-)
 
 
 def read_plot(path: Path, polygon: Polygon, missing_hint: str, all_touched: bool = True):
@@ -161,9 +159,10 @@ def flood(polygon: Polygon) -> Flood:
     n_flooded, n_passes = data[0], data[1]
     inside = ~np.ma.getmaskarray(n_passes)  # the plot's pixels
     seen = inside & (n_passes.filled(0) > 0)
-    observed = seen.sum() / max(inside.sum(), 1)
+    # Rounded before the MIN_OBSERVED_FRACTION test, so the reported share and the status always agree.
+    observed = round(float(seen.sum() / max(inside.sum(), 1)), 3)
     # How much data sits behind the answer is reported either way, so "unknown" can say why.
-    behind = dict(observed_fraction=round(float(observed), 3),
+    behind = dict(observed_fraction=observed,
                   n_passes=int(np.median(n_passes.filled(0)[seen])) if seen.any() else 0,
                   algorithm_version="gfm-ensemble", **period)
     # Read first, so a missing layer is a 503 whatever the plot (a broken server, not missing data).
@@ -232,8 +231,62 @@ def plot(polygon: Polygon) -> Plot:
     return Plot(area_ha=round(area_m2 / 10_000, 2), n_pixels=int((~outside).sum()))
 
 
+def day(d: date) -> str:
+    return f"{d.day} {d:%B %Y}"
+
+
+def judge_flood(f: Flood) -> Verdict:
+    """Flagged when any flood date was seen. cropland_share is a caveat for the website, never used to decide."""
+    if f.status == "unknown":
+        return Verdict(status="incomplete", reasons=[
+            f"satellites saw only {f.observed_fraction:.1%} of the plot (under {MIN_OBSERVED_FRACTION:.0%}), "
+            f"so its flood history is unknown"])
+    if f.flood_dates:
+        n = len(f.flood_dates)
+        return Verdict(status="flagged", reasons=[
+            f"water seen on the plot on {n} dates, {day(f.flood_dates[0])} – {day(f.flood_dates[-1])}"
+            if n > 1 else f"water seen on the plot on 1 date, {day(f.flood_dates[0])}"])
+    # Not "no water seen": a few wet pixels under FLOOD_DATE_MIN_SHARE can still give flooded_fraction > 0.
+    return Verdict(status="not_flagged", reasons=[
+        f"no satellite pass saw water on {FLOOD_DATE_MIN_SHARE:.0%} or more of the plot, "
+        f"{day(f.period_start)} – {day(f.period_end)} ({f.n_passes} pass{'es' * (f.n_passes != 1)})"])
+
+
+def judge_terrain(t: Terrain) -> Verdict:
+    """Flagged when the median HAND is at or under LOW_HAND_M."""
+    if t.status == "unknown" or t.hand_m is None:
+        return Verdict(status="incomplete", reasons=[
+            f"height above the nearest drainage is known on under {TERRAIN_MIN_SHARE:.0%} of the plot"])
+    if t.hand_m <= LOW_HAND_M:
+        return Verdict(status="flagged", reasons=[
+            f"the plot lies a median {t.hand_m} m above the nearest drainage, at or under {LOW_HAND_M:g} m"])
+    return Verdict(status="not_flagged", reasons=[
+        f"the plot lies a median {t.hand_m} m above the nearest drainage, over {LOW_HAND_M:g} m"])
+
+
+def judge(f: Flood, t: Terrain) -> Overall:
+    """Both layers in one status. An unknown core layer makes it incomplete even when the other is flagged."""
+    verdicts = [judge_flood(f), judge_terrain(t)]
+    status = next((s for s in ("incomplete", "flagged") if any(v.status == s for v in verdicts)), "not_flagged")
+    reasons = [r for v in verdicts if v.status == status for r in v.reasons]
+    return Overall(status=status, reasons=reasons, flood=verdicts[0], terrain=verdicts[1])
+
+
+_flood = Flood(status="measured", observed_fraction=1.0, flood_dates=[date(2024, 9, 15)], n_passes=212,
+               flooded_fraction=0.42, cropland_share=[0.6], algorithm_version="0.1",
+               period_start=date(2024, 1, 1), period_end=date(2024, 12, 31))
+_terrain = Terrain(status="measured", hand_m=1.7)
+MOCK = Evidence(
+    plot=Plot(area_ha=0.8, n_pixels=80),
+    flood=_flood,
+    ground=Ground(status="unknown", velocity_mm_yr=None, n_cells=0, release="2019-2023"),
+    terrain=_terrain,
+    overall=judge(_flood, _terrain),  # the same judge as the API, so the exported mock JSON is consistent
+)
+
+
 @app.post("/evidence")
 def evidence(polygon: Polygon) -> Evidence:
-    # Everything is read under the plot except overall, which is still the mock.
+    # Everything is read under the plot; overall is judged from its flood and terrain.
     layers = {"terrain": terrain(polygon), "flood": flood(polygon), "ground": ground(polygon)}
-    return MOCK.model_copy(update={**layers, "plot": plot(polygon)})
+    return Evidence(**layers, plot=plot(polygon), overall=judge(layers["flood"], layers["terrain"]))
