@@ -434,3 +434,19 @@ The 88 real flood bands of the 2024 file were repeated to 1,200 bands and writte
 | **10-year file (946 flood bands, no overviews)** | **0.13 s** | **0.76 s** |
 
 This machine is about 3× faster than the one of the synthetic estimate (2024 file there: 0.19 – 0.22 s median, 0.54 s slowest; synthetic 1,202 bands: 0.59 / 1.67 s). On the same machine the 10-year file costs about 2× the median and 5× the slowest plot of the 2024 file.
+
+## Per-algorithm exploration (decision 2): stop, 28 Nov 2026
+`uv run --frozen python -u checks/per_algorithm/explore.py --reference EMSR758_AOI03_DEL_PRODUCT_v1.zip`, on main at ae5eb3a (scoring under 1a-B). The stop rule was fixed on 23 Nov, before this run ([briefs/2-held-out-test.md](research/briefs/2-held-out-test.md)): continue only if one algorithm flags less than half of the ensemble's polder area on both 30 Apr and 1 May 2024, and still at least 80 % of what the ensemble flags inside the EMSR758 outline in Sept 2024.
+
+Hectares flagged, seen pixels only (one scene per day):
+
+| | Ensemble | DLR | LIST | TUW |
+|---|---|---|---|---|
+| Polder, 30 Apr 2024 | 1,570 | 1,805 | 1,990 | 152 (10 %) |
+| Polder, 1 May 2024 | 381 | 1,557 | 379 | 217 (57 %) |
+| EMSR758 outline, 12–25 Sept 2024 (4 scenes summed) | 684 | 736 | 816 | 402 (59 %) |
+
+- **Result: stop.** No algorithm meets both conditions. DLR and LIST flag as much of the polder as the ensemble or more. TUW is the closest: it passes 30 Apr but not 1 May (217 ha against a limit of 190.5), and it keeps 59 % of the September flood, not 80 %. Per scene, TUW's September share is 120 %, 32 % and 75 % (the fourth scene flagged nothing), so it fails on either reading of the 80 % condition.
+- **Consequence:** no per-algorithm rule, no held-out run; the spring false alarm stays unfixed and is shown as a caveat (decision 3, `cropland_share`).
+- **Part 2 (catalogue only):** 261 of 262 spring scenes in 2018–2023 carry all three algorithms, so missing members wouldn't have blocked a held-out run.
+- **Checks:** every layer decoded as 0/1 only. The output stayed in `checks/per_algorithm/run/`, not pushed.
