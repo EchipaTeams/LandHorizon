@@ -384,6 +384,10 @@ The 88 real flood bands of the 2024 file were repeated to 1,200 bands and writte
 - **`uv run pytest`:** 2024 file 70 passed, 4 xfailed; **10-year file 68 passed, 3 failed, 4 xfailed**; with the 3 marked as expected failures (PR #23), 68 passed, 7 xfailed.
   - **The 4 xfails** (spring false alarm, `xfail(strict=True)`) still fail, as expected: no unexpected pass.
   - **The 3 failures are new and known**, now expected failures on a file that starts before 2024 (`xfail(strict=True)`, lead, 27 Nov; on the 2024 file the test still has to pass): `test_dry_plot_has_no_flood_date` on `floodplain-dry-1/2/3`. See *The dry plots* below.
+- **Re-run with the expected failures, 29 Nov 2026** (asked by the lead; main at #25, the `xfail` from #23; same five files in `data/processed/` as on 27 Nov):
+  - **10-year file:** `uv run pytest api/test_plots.py -v` 27 passed, **7 xfailed** (3 `floodplain-dry`, 4 spring), no failure, no unexpected pass; whole suite 68 passed, 7 xfailed.
+  - **2024 file** (`FLOOD_PATH=data/processed/flood_gfm_2024_10-11-2026.tif`): `api/test_plots.py` 30 passed, 4 xfailed, so the dry plots pass there as they must; whole suite 71 passed, 4 xfailed (70 on 27 Nov, plus the parallel-read test from #23).
+  - `uv run python api/test_plots.py` prints the same numbers as the table below.
 
 | Plot | Expect | 2024 file: passes, flooded, flood dates (cropland share) | 10-year file: passes, flooded, flood dates added (cropland share) |
 |---|---|---|---|
