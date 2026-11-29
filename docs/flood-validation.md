@@ -165,7 +165,7 @@ Building the 2024 history (`flood_gfm.py`) showed 17 % of the seen AOI flagged a
 - **Fix:** pixels under an advisory flag now count as **not seen** for that pass, as GFM's manual advises ("use with caution").
 - **Effect on validation:**
   - dry window 0.09 %, Galați recall 58.0 % / precision 27.1 %, Botoșani 96.7 % / 67.6 % (2 July) and 99.3 % / 58.5 % (3 July)
-  - the advisory layer is missing for 2 of the 31 passes from 2018; those counted as having no warnings when these numbers were made (not seen since decision 1a, 25 Nov 2026; re-scored in *Re-score under decision 1a* below)
+  - the advisory layer is missing for 2 of the 31 scenes from 2018; those counted as having no warnings when these numbers were made (not seen since decision 1a, 25 Nov 2026; re-scored in *Re-score under decision 1a* below)
 - **What's left:** most of the false alarm carried no advisory flag, so it remains. Removing it would need an optical cross-check (e.g. Sentinel-2 NDWI), which isn't built.
 - **2024 history after the fix:**
 
@@ -305,7 +305,7 @@ Every flood test re-run with `gfm_score.py` on main after PR #15, with the **sam
 - **For decision 2 (L9):** under 1a the ensemble's Botoșani recall at ≥1 pass is **65.4 %** (2 July) and **56.6 %** (3 July), on the seen part, as in the first table. A per-algorithm rule must reach at least **55.4 %** and **46.6 %**.
 
 **How these were run**
-- **The Botoșani command wasn't recorded.** It is recovered from the log above ("2 of the 31 passes from 2018"): `2018-06-29 2018-07-12` gives 31 scenes holding these 2 missing layers, and `2018-07-13` gives 34. Ending on the label's last day is also how the September commands were written. With `2018-07-13` the ≥1 numbers are identical.
+- **The Botoșani command wasn't recorded.** It is recovered from the log above ("2 of the 31 scenes from 2018"): `2018-06-29 2018-07-12` gives 31 scenes holding these 2 missing layers, and `2018-07-13` gives 34. Ending on the label's last day is also how the September commands were written. With `2018-07-13` the ≥1 numbers are identical.
 - **The Botoșani outlines** exist only in EMS's old format (shapefiles: `EMSR293_01BOTOSANI_01DELINEATION_MAP_v1_vector.zip`, `…_MONIT01_v1_vector.zip`, from mapping.emergency.copernicus.eu). They were converted with every feature kept (`checks/ems_reference/convert_old_format.py`) to the zip layout `flood_common.ems()` reads (`EMSR293_AOI01_DEL_PRODUCT_v1.zip`, `…MONIT01_v1.zip`). Check: 313.6 and 373.3 ha on the grid, against 314 and 373 logged; one shared area of interest.
 - **"Unseen = missed"** = true positives ÷ all EMS flood pixels in the area of interest, seen or not. `gfm_score.py` doesn't print it; it was computed from the `--write` output, and it reproduces the logged Galați 54.7 %.
 - **The September windows end one day early.** `… 2023-09-25` covers 12–24 Sept, while the criterion says 12–25. Re-run with `2023-09-26`: the one pass on 25 Sept 2023 (04h) saw none of the AOI, so the dry rate stays at 0.09 %. No GFM scene exists on 25 Sept 2024.
@@ -384,6 +384,10 @@ The 88 real flood bands of the 2024 file were repeated to 1,200 bands and writte
 - **`uv run pytest`:** 2024 file 70 passed, 4 xfailed; **10-year file 68 passed, 3 failed, 4 xfailed**; with the 3 marked as expected failures (PR #23), 68 passed, 7 xfailed.
   - **The 4 xfails** (spring false alarm, `xfail(strict=True)`) still fail, as expected: no unexpected pass.
   - **The 3 failures are new and known**, now expected failures on a file that starts before 2024 (`xfail(strict=True)`, lead, 27 Nov; on the 2024 file the test still has to pass): `test_dry_plot_has_no_flood_date` on `floodplain-dry-1/2/3`. See *The dry plots* below.
+- **Re-run with the expected failures, 29 Nov 2026** (asked by the lead; main at #25, the `xfail` from #23; same five files in `data/processed/` as on 27 Nov):
+  - **10-year file:** `uv run pytest api/test_plots.py -v` 27 passed, **7 xfailed** (3 `floodplain-dry`, 4 spring), no failure, no unexpected pass; whole suite 68 passed, 7 xfailed.
+  - **2024 file** (`FLOOD_PATH=data/processed/flood_gfm_2024_10-11-2026.tif`): `api/test_plots.py` 30 passed, 4 xfailed, so the dry plots pass there as they must; whole suite 71 passed, 4 xfailed (70 on 27 Nov, plus the parallel-read test from #23).
+  - `uv run python api/test_plots.py` prints the same numbers as the table below.
 
 | Plot | Expect | 2024 file: passes, flooded, flood dates (cropland share) | 10-year file: passes, flooded, flood dates added (cropland share) |
 |---|---|---|---|
