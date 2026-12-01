@@ -259,7 +259,7 @@ About 20 realistic plots around Galați, mostly non-urban, at three sizes (under
 - **Score format (decided 25 Nov 2026 by the lead):** no number. `overall` gives a status for flood, a status for terrain and one status for both, each with its reasons. Ground stays out of it, because it is shown only where it exists. A core layer that is `unknown` gives `incomplete`, never a low value. L7 (28 Nov 2026, contract change) set the values and the shape, and removed `overall.score`:
   - **Values:** `flagged`, `not_flagged` and `incomplete`, for flood, for terrain and for both.
   - **Flood** is flagged when `flood_dates` isn't empty. `cropland_share` is a caveat and never decides.
-  - **Terrain** is flagged when the median HAND is 10 m or less (`LOW_HAND_M`), the HAND mask limit of the Earth Engine flood runs (`docs/flood-validation.md`; those used MERIT Hydro 90 m, the API uses GLO-30 HAND, so the limit is carried over, not re-tested).
+  - **Terrain** is flagged when the median HAND is 10 m or less (`LOW_HAND_M`), the HAND mask limit of the Earth Engine flood runs (`docs/flood-validation.md`; those used MERIT Hydro 90 m, the API uses GLO-30 HAND, so the limit is carried over, not re-tested). Kept by the team on 1 Dec 2026, knowing it flags 16 of the 20 test plots and about 74 % of the AOI: the floodplain really is low, so the flag is true but doesn't separate plots there. Another limit would have been chosen from our own test data.
   - **Both:** any `unknown` core layer gives `incomplete`, for that layer and for both, even when the other layer is flagged (that layer still shows its own flag). Else flagged if either is, else `not_flagged`.
 
 ## Skipped until needed
