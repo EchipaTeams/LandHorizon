@@ -40,10 +40,6 @@ GROUND_MIN_SHARE = 0.5
 # limit as the HAND mask in our Earth Engine flood runs (docs/flood-validation.md; MERIT Hydro 90 m there, GLO-30 here);
 # set by the lead on 28 Nov 2026 (L7), kept by the team on 1 Dec 2026.
 LOW_HAND_M = 10.0
-# Share of the Galați AOI at or under LOW_HAND_M, quoted in a flagged terrain reason so the flag reads as context
-# (measured 28 Nov 2026 on hand.tif at a quarter of its resolution, lakes and the Danube included). Re-measure it
-# if LOW_HAND_M, hand.tif or the AOI changes.
-AOI_LOW_HAND_SHARE = 0.74
 
 Status = Literal["measured", "unknown"]
 Flag = Literal["flagged", "not_flagged", "incomplete"]  # incomplete: a core layer is unknown, never a low risk
@@ -263,8 +259,7 @@ def judge_terrain(t: Terrain) -> Verdict:
             f"height above the nearest drainage is known on under {TERRAIN_MIN_SHARE:.0%} of the plot"])
     if t.hand_m <= LOW_HAND_M:
         return Verdict(status="flagged", reasons=[
-            f"the plot lies a median {t.hand_m} m above the nearest drainage, at or under {LOW_HAND_M:g} m; "
-            f"about {AOI_LOW_HAND_SHARE:.0%} of the pilot area lies that low too, so this alone doesn't set the plot apart"])
+            f"the plot lies only {t.hand_m} m above the nearest drainage"])
     return Verdict(status="not_flagged", reasons=[
         f"the plot lies a median {t.hand_m} m above the nearest drainage, over {LOW_HAND_M:g} m"])
 

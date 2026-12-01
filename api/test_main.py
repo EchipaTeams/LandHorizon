@@ -273,7 +273,7 @@ def test_judge():
     assert "14 September 2024 – 21 September 2024" in main.judge(wet, high).flood.reasons[0]
     assert main.judge(dry, main.Terrain(status="measured", hand_m=10.0)).terrain.status == "flagged"  # the limit itself
     assert main.judge(wet, high).status == "flagged" and main.judge(dry, low).status == "flagged"
-    assert "74% of the pilot area" in main.judge(dry, low).terrain.reasons[0]  # the flag comes with its context
+    assert main.judge(dry, low).terrain.reasons == ["the plot lies only 2.0 m above the nearest drainage"]
     # A flagged layer next to an unknown one is incomplete, and the flagged layer still shows its flag.
     mixed = main.judge(wet, nothing)
     assert (mixed.status, mixed.flood.status, mixed.terrain.status) == ("incomplete", "flagged", "incomplete")
