@@ -6,7 +6,7 @@ How it's built and why: [docs/architecture.md](docs/architecture.md).
 
 ## Layout
 ```
-api/        backend: the evidence contract + POST /evidence (all layers real, overall score still mock)
+api/        backend: the evidence contract + POST /evidence (all layers real, overall judged from flood and terrain)
 pipeline/   batch jobs that turn satellite data into COGs (flood, HAND, ground motion)
 web/        frontend: React + MapLibre (frontend team, not set up yet)
 docs/       architecture and decisions

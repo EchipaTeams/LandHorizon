@@ -71,7 +71,7 @@ v0.2 (10 Nov 2026) set these numbers with the **dry-date test**. That test runs 
 **If accounts or saved reports are ever added:** Postgres plus auth (PostGIS only for spatial queries). The pipeline and the COGs don't change either way.
 
 ## The evidence contract
-The JSON `POST /evidence` returns is the contract between backend and frontend. **The source of truth is the Pydantic models in `api/main.py`** (browse them at `/docs`). Don't keep a second copy anywhere. Terrain, flood, ground and plot are real; overall is still a fixed mock, because its format waits for the customer interviews. Its one reason says exactly that, because a fixed reason about the layers (it used to say "no ground-motion cells under plot") contradicts plots where ground is measured.
+The JSON `POST /evidence` returns is the contract between backend and frontend. **The source of truth is the Pydantic models in `api/main.py`** (browse them at `/docs`). Don't keep a second copy anywhere. Terrain, flood, ground, plot and overall are real. `overall` is `{status, reasons, flood, terrain}`, where `flood` and `terrain` are each `{status, reasons}`; every status is `flagged`, `not_flagged` or `incomplete`, and the rules are in *Score format*. `overall.score` was removed (contract change, 28 Nov 2026, L7). The mock's `overall` comes from the same `judge()` as the API, so the exported mock JSON matches it.
 
 **Flood fields** (real since 10 Nov 2026, from `flood_gfm.tif`):
 - `status`: `unknown` when satellite passes could see less than half of the plot (GFM excluded the rest, e.g. high ground or a city). Show it together with `observed_fraction` and the terrain layer's `hand_m`, which usually explains why.
@@ -256,7 +256,11 @@ About 20 realistic plots around Galați, mostly non-urban, at three sizes (under
   - **Decision:** made after comparing its output with the Earth Engine v0.2 COG ([flood-validation.md](flood-validation.md)).
 - **Baseline for the 10-year batch** (own method only; GFM handles this itself): v0.2 uses one summer-2023 baseline. Over 10 years each event needs a dry baseline outside it, for example the summer of the same or the previous year. Undecided.
 - **Orphan flooded passes** (no regional event): show them as "local/unconfirmed" or drop them as noise. The dry-date test decides.
-- **Score format (decided 25 Nov 2026 by the lead):** no number. `overall` gives a status for flood, a status for terrain and one status for both, each with its reasons. Ground stays out of it, because it is shown only where it exists. A core layer that is `unknown` gives `incomplete`, never a low value. The status values and the model's new shape come with the change to `overall` (L7), which changes the contract.
+- **Score format (decided 25 Nov 2026 by the lead):** no number. `overall` gives a status for flood, a status for terrain and one status for both, each with its reasons. Ground stays out of it, because it is shown only where it exists. A core layer that is `unknown` gives `incomplete`, never a low value. L7 (28 Nov 2026, contract change) set the values and the shape, and removed `overall.score`:
+  - **Values:** `flagged`, `not_flagged` and `incomplete`, for flood, for terrain and for both.
+  - **Flood** is flagged when `flood_dates` isn't empty. `cropland_share` is a caveat and never decides.
+  - **Terrain** is flagged when the median HAND is 10 m or less (`LOW_HAND_M`), the HAND mask limit of the Earth Engine flood runs (`docs/flood-validation.md`; those used MERIT Hydro 90 m, the API uses GLO-30 HAND, so the limit is carried over, not re-tested). Kept by the team on 1 Dec 2026, knowing it flags 16 of the 20 test plots and about 74 % of the AOI: the floodplain really is low, so the flag is true but doesn't separate plots there. Another limit would have been chosen from our own test data. A flagged terrain reason gives only the plot's height ("the plot lies only 1.7 m above the nearest drainage"), no area-wide figure.
+  - **Both:** any `unknown` core layer gives `incomplete`, for that layer and for both, even when the other layer is flagged (that layer still shows its own flag). Else flagged if either is, else `not_flagged`.
 
 ## Skipped until needed
 PostGIS, accounts, payments, cadastral ID lookup, more regions, ML. ML is a stretch goal only if everything else is finished.
@@ -264,4 +268,4 @@ PostGIS, accounts, payments, cadastral ID lookup, more regions, ML. ML is a stre
 **Cut first if time runs short:**
 1. map overlays of the layers
 2. TiTiler
-3. the sub-scores display
+3. the per-layer verdicts display (flood, terrain)
