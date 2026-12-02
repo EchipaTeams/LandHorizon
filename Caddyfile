@@ -1,13 +1,31 @@
-# One domain for the website and the API. SITE_ADDRESS comes from .env: ":80" locally (plain HTTP),
-# the domain on the server (e.g. landhorizon.example), for which Caddy gets an HTTPS certificate by itself.
+# The API's public address. SITE_ADDRESS comes from .env: ":80" locally (plain HTTP), the API's domain on the
+# server (api.landhorizon.eu), for which Caddy gets an HTTPS certificate by itself. The website is not served
+# here: it runs on Vercel, which forwards /evidence to this address server to server (no CORS).
 {$SITE_ADDRESS}
 
 encode gzip
 
-# The API: the evidence request and its docs.
+# The evidence request, rate-limited: one request takes ~1.5-2 s on one worker.
 handle /evidence {
+	rate_limit {
+		# Per visitor. Behind Vercel's rewrite every request comes from Vercel, which puts the visitor's IP
+		# in X-Forwarded-For. A direct caller can forge the header, so the global zone below caps everyone.
+		zone per_visitor {
+			key {http.request.header.X-Forwarded-For}
+			events 10
+			window 1m
+		}
+		zone global {
+			key global
+			events 30
+			window 1m
+		}
+		log_key
+	}
 	reverse_proxy api:8000
 }
+
+# The API's docs.
 handle /docs* {
 	reverse_proxy api:8000
 }
@@ -15,9 +33,13 @@ handle /openapi.json {
 	reverse_proxy api:8000
 }
 
-# Everything else is the website (a single-page app): a file if it exists, otherwise index.html.
 handle {
-	root * /srv/web
-	try_files {path} /index.html
-	file_server
+	respond 404
+}
+
+# Over the limit: a JSON body like the API's own errors, so the website shows it as an API error and not as
+# "server unreachable". Retry-After is set by the plugin.
+handle_errors 429 {
+	header Content-Type application/json
+	respond `{"detail": "Too many requests. Wait a minute, then try again."}` 429
 }

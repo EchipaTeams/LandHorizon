@@ -23,6 +23,7 @@ For the agents working on either side. The website (`EchipaTeams/demo-repository
 | 200 | An `Evidence` JSON | The result. A layer with `status: "unknown"` (or a `null` value) is shown as **Unknown**, never as low risk or 0 % |
 | 422 | Wrong body shape, or part of the plot is outside the covered area. `detail` says which | "Draw the plot inside the area of interest", or the validation message |
 | 503 | A data layer (COG) is missing on the server | A server error. Never mock data, never "unknown": unknown means the satellites didn't see the plot |
+| 429 | Too many requests (the deployed proxy's rate limit, see *Deployment*) | "Too many requests, try again in a minute". Never mock data, never "unknown" |
 
 ## Frontend rules
 - Call the API through the generated client types (`Polygon` request, `Evidence` response). Never hand-write them; regenerate after any change to `api/main.py`.
@@ -47,11 +48,11 @@ else if (res.ok) { const evidence: Evidence = await res.json(); /* render */ }
 - A missing COG answers 503, never "unknown". A plot not wholly inside every layer answers 422 with a message naming the layer.
 - Keep the tests in `api/test_main.py` passing (`uv run pytest`); add one for every new rule.
 
-## Deployment: not decided yet
-The API has no CORS setting. Locally that works, because the browser only talks to the Vite server. Deployed on two different addresses, the browser will block the call. Two options:
-- **One domain, with a reverse proxy** sending `/evidence` to the API (proposed). The frontend code above doesn't change, and the API stays closed to other sites.
-- **CORS in FastAPI** (`CORSMiddleware`), allowing only the website's address.
+## Deployment
+The API has no CORS setting, and needs none: the browser only ever calls `/evidence` on the website's own address. Don't add a CORS setting that allows every origin (`*`).
 
-The choice belongs to the deploy task. Until it is made, don't add a CORS setting that allows every origin (`*`).
+**Decided (G4, approved by the lead on 2 Dec 2026):** the website runs on Vercel at `landhorizon.eu`; `vercel.json` in the website repo **rewrites** `/evidence` to `https://api.landhorizon.eu/evidence`, server to server, so the frontend code above doesn't change. The API runs on an Azure VM behind Caddy (`Caddyfile`, `docker-compose.yml`), which also serves `/docs` and `/openapi.json` and answers 404 to anything else. Caddy gets the HTTPS certificate for `api.landhorizon.eu` by itself.
 
-**Proposed by the deploy task (G4, 28 Nov 2026, for the lead's review): one domain, with Caddy as the reverse proxy** (`Caddyfile`, `docker-compose.yml`). `/evidence`, `/docs` and `/openapi.json` go to the API; every other path serves the website's build output (`WEB_DIST`), with `index.html` for routes of the single-page app. No CORS setting is added, so the call above works unchanged. Caddy gets the HTTPS certificate for the domain by itself.
+**Rate limits on `/evidence`** (in Caddy, the condition the website team set for switching mock mode off): at most 10 requests a minute per visitor (keyed on `X-Forwarded-For`, which Vercel sets to the visitor's IP) and 30 a minute in total. One request takes about 1.5–2 s on one worker, and the total cap also holds for a caller who forges the header. Over the limit the answer is **429** with a JSON `detail` and a `Retry-After` header: show it as "too many requests, try again in a minute", never as mock data or unknown.
+
+**Replaced:** the one-domain proposal of 28 Nov (Caddy serving the website's build too). The website was already live on Vercel, and it is three pages (`/`, `/report`, `/login`), which Caddy's single-page fallback would have served as the landing page.

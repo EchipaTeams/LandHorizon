@@ -68,6 +68,15 @@ v0.2 (10 Nov 2026) set these numbers with the **dry-date test**. That test runs 
   - **With it off**, a 503 is shown as a server error, never as mock data and never as `unknown` (unknown means the satellites didn't see the plot).
   - **No second copy:** the website's mock JSON is exported from `MOCK` in `api/main.py`, not hand-written (command in [web/README.md](../web/README.md#generated-files)).
 
+- **Hosting (decided by the lead on 2 Dec 2026, G4):**
+  - **The API** runs on one Azure Linux VM (Standard_B2s_v2: 2 vCPU, 8 GB; West Europe zone 3; a free-trial subscription, spending limit on, from 2 Dec 2026 for about 30 days) at `https://api.landhorizon.eu`, with the same `docker-compose.yml` as locally: the API behind Caddy, the COGs from a read-only folder.
+  - **Why not Azure for Students (checked 2 Dec):** no VM can be created on it. The student offer allows only five regions, UBB's student management group (`STUDENTI_MG`) allows ten and a short list of small VM sizes (B1s, B1ms, B2s, B2s_v2, B2ms, a few A-series). Only France Central and Germany West Central pass both, and there Azure marks every allowed size "not available for this subscription". Only UBB's admins or Microsoft support could change that. The free trial sits under the same UBB policies but not the student offer's, and B2s_v2 is available to it in West Europe.
+  - **The website** stays on Vercel at `landhorizon.eu`, where it has been live since 25 Nov. Its `vercel.json` rewrites `/evidence` to the API server to server, so the browser makes no cross-site call and the API needs no CORS ([evidence-request.md](evidence-request.md#deployment)).
+  - **Why a VM:** it runs the compose file from #24 unchanged, the measured footprint is small (API ~90 MB of memory, Caddy ~12 MB, COGs ~100 MB), and the trial credit covers it past submission (10 Dec). Container Apps + Azure Files would have meant redoing that setup five days before the freeze.
+  - **Why not one domain for both:** the website and the domain's DNS were already on Vercel. The website is three pages, which Caddy's single-page fallback (the 28 Nov proposal) would have served as the landing page.
+  - **Rate limits on `/evidence`, in Caddy** (plugin `caddy-ratelimit`, built by `proxy.Dockerfile`): 10 requests a minute per visitor (`X-Forwarded-For`, set by Vercel) and 30 a minute in total, as one request takes ~1.5–2 s on one worker. Over the limit: 429 with a JSON `detail`. The website team made rate limits a condition for switching mock mode off. The API code doesn't change.
+  - **Running it:** set up, updates, demo-day checks and how to shut it off are in the README (*Deploy → On Azure*).
+
 **If accounts or saved reports are ever added:** Postgres plus auth (PostGIS only for spatial queries). The pipeline and the COGs don't change either way.
 
 ## The evidence contract
@@ -168,8 +177,9 @@ LandHorizon/
 │   └── flood-validation.md      flood test runs and their results
 ├── Dockerfile                   the API image (Python 3.14, the locked dependencies, no data)
 ├── docker-compose.yml           the deployment: the API behind Caddy, COGs from a volume
-├── Caddyfile                    the reverse proxy: /evidence, /docs, /openapi.json → API; the rest → website
-├── .env.example                 deployment settings (copy to .env, gitignored): domain, data folder, website build
+├── Caddyfile                    the reverse proxy: /evidence (rate-limited), /docs, /openapi.json → API; the rest 404
+├── proxy.Dockerfile             Caddy built with the rate-limit plugin
+├── .env.example                 deployment settings (copy to .env, gitignored): the API's domain, data folder
 ├── pyproject.toml               Python dependencies (uv)
 ├── uv.lock                      exact pinned versions, committed
 ├── AGENTS.md                    rules for AI assistants and new teammates
@@ -185,9 +195,9 @@ Engineering only. Dates come from the team plan.
 | 1 | Skeleton | 8 Nov | repo, uv, contract + mock endpoint, these docs | done |
 | 2 | Terrain | 8 Nov | `POST /evidence` returns real HAND under the polygon | done |
 | 3 | Data test | Sun 15 Nov | the checks below (*Data test*) have answers; pilot region locked; frontend draws a plot and shows the mock | Done, except the frontend check: data-test answers 13 Nov, Galați locked 25 Nov; the website's mock flow is checked in L8 |
-| 4 | Real slice | Sun 22 Nov | plot → HAND + EGMS → result; flood baseline on one event (Sept 2024); dry-date test run; mock deployed publicly | Done, except the public deploy: plot → HAND + EGMS 16 Nov (#6), Sept 2024 flood and dry-date test 10 Nov; the deploy is due 27 Nov (G4) |
+| 4 | Real slice | Sun 22 Nov | plot → HAND + EGMS → result; flood baseline on one event (Sept 2024); dry-date test run; mock deployed publicly | Done, except the public deploy: plot → HAND + EGMS 16 Nov (#6), Sept 2024 flood and dry-date test 10 Nov; the website is public (mock) on Vercel since 25 Nov; the API deploy (G4) moved to 2 Dec, Azure |
 | 5 | Flood validated | Sun 29 Nov | precision and recall against the reference; first full batch; scoring with the unknown rule; all 3 layers real | |
-| 6 | Feature freeze | Sun 6 Dec | public URL runs the full flow; PDF via print CSS | |
+| 6 | Feature freeze | Sun 6 Dec | public URL runs the full flow; PDF via print CSS Planned: landhorizon.eu (Vercel) → api.landhorizon.eu (Azure), checked end to end in L10 |
 | 7 | Submit | Thu 10 Dec | bug fixes only; README tested by someone new | |
 
 ## Data test (milestone 3)
