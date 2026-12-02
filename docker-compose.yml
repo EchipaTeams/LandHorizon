@@ -1,5 +1,6 @@
-# The deployment: the API behind a reverse proxy (Caddy), so the website and /evidence share one domain and
-# the browser never makes a cross-site call (no CORS; docs/evidence-request.md, "Deployment").
+# The deployment: the API behind a reverse proxy (Caddy, with rate limits on /evidence). The website runs on
+# Vercel and forwards /evidence here server to server, so the browser never makes a cross-site call (no CORS;
+# docs/evidence-request.md, "Deployment").
 # Settings come from .env (gitignored; copy .env.example). Start: docker compose up -d --build
 services:
   api:
@@ -19,7 +20,9 @@ services:
     # No ports: only the proxy can reach the API.
 
   proxy:
-    image: caddy:2.10.2
+    build:
+      context: .
+      dockerfile: proxy.Dockerfile   # Caddy + the rate-limit plugin
     restart: unless-stopped
     depends_on: [api]
     ports:
@@ -29,8 +32,6 @@ services:
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      # The website's build output (npm run build in the website repo); empty until the website is deployed.
-      - ${WEB_DIST:-./dist}:/srv/web:ro
       - caddy_data:/data   # HTTPS certificates; kept across restarts
 
 volumes:

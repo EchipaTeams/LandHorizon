@@ -13,7 +13,7 @@ This first version covers Miriam's work, the two moves agreed on 27 Nov and the 
 
 | # | Work to do | Due | Waits on |
 |---|---|---|---|
-| G4 | Deploy the API: Dockerfile and `docker-compose.yml` (COGs from a volume), a public URL, and a reverse proxy so the website and `/evidence` share one domain ([evidence-request.md](evidence-request.md#deployment-not-decided-yet)). **Before F3 lands:** pick the host and size its disk and memory for the 10-year `flood_gfm.tif`. Update the `docker-compose.yml` line in `architecture.md` (now "planned, W4") | Wed 2 Dec | F3 |
+| G4 | Deploy the API. Dockerfile, `docker-compose.yml` and Caddy done in #24. **Host decided (lead, 2 Dec):** one Azure VM (B2s_v2 in West Europe, on a free-trial subscription: Azure for Students can't create VMs, see `architecture.md`) at `https://api.landhorizon.eu`, rate limits on `/evidence` in Caddy; the website stays on Vercel and forwards `/evidence` to it ([evidence-request.md](evidence-request.md#deployment), README *Deploy → On Azure*). VM up 2 Dec (20.56.131.2), Docker and the stack running on plain HTTP. Left: the `A api` record, the 10-year COGs on it, then the checks | Wed 2 Dec | F3 on the Drive (or copied from Szilly/Sover) |
 | B4 | Deck draft with every "Must fix" item from the deck review applied (Matei sends the table). Some rows are already settled by decisions since: the score has no number (L6), the EGMS release is 2020-2025 | Sat 5 Dec | — |
 | B5 | Check every pitch claim against what's built: the numbers in [flood-validation.md](flood-validation.md), what the cropland share may claim ([DECISIONS.md](research/DECISIONS.md), decision 3), and "unknown, never low". List each claim with its source, or cut it | Sun 6 Dec | B4 |
 | B6 | **Stretch**, flood's open F4 question: what grew under 2024's flags outside the polder. WorldCover on the 2024 `flood_gfm.tif` (reuse `checks/cropland_share/cropland_share.py`); log the result in `flood-validation.md`. Agree it with Szilly and Sover first | Thu 3 Dec | — |
@@ -30,8 +30,16 @@ This first version covers Miriam's work, the two moves agreed on 27 Nov and the 
 | # | Work to do | Due | Waits on |
 |---|---|---|---|
 | L7 | Implement `overall` in the agreed format (`architecture.md`, *Score format*), if it isn't merged by Sun 29 Nov. Contract change: Misu and Sara regenerate their types | Wed 2 Dec | — |
+| L10 | Plot request end to end on the public site: `landhorizon.eu/report` with no MOCK label, a test plot returns real evidence, print-to-PDF works, a burst of requests gets 429 | Fri 4 Dec | G4, W2 |
+
+## Website: mibu, Misu, Sara
+
+| # | Work to do | Due | Waits on |
+|---|---|---|---|
+| W2 | Switch the live site to the real API: DNS `A api` → the VM's IP at Namecheap (don't touch `@`/`www`), `vercel.json`'s `/evidence` rewrite to `https://api.landhorizon.eu/evidence`, remove `VITE_MOCK` on Vercel and redeploy. Show a 429 as "too many requests" | Thu 3 Dec | G4 (the DNS record can go first) |
 
 ## Risks
 - **G4 has less time.** It starts when F3 lands (due Sat 28 Nov). If F3 slips past Mon 30 Nov, deploy on the 2024 file and swap the file on the volume later: the grid stays the same, so nothing else changes.
 - **Spring is cloudy.** F7 may show that most Jan–May dates have no clear image; then the check helps little where the false alarm sits, and that's the result to report, not a reason to widen the day gap until it fits.
-- **Miriam carries the deploy and the deck in the same week.** If G4 runs long, B6 is dropped first, then Alex takes the reverse proxy.
+- **Miriam carries the deploy and the deck in the same week.** If G4 runs long, B6 is dropped first, then Alex takes the server setup.
+- **The API is down on demo day.** Plan B: `VITE_MOCK=1` on Vercel and a redeploy (about a minute); the MOCK label shows and is said out loud. Steps in README *Deploy → On Azure*.
