@@ -1,0 +1,494 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
+import { ArrowLeft, Check as CheckIcon, FilePdf, LinkSimple, SignIn } from '@phosphor-icons/react'
+import { Logo } from '../components/Logo'
+import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isPolygon, type Polygon } from '../api/display'
+import { getEvidence, MOCK, placeName } from '../api/evidence'
+import { currentUser, deleteReport, loadReports, logOut, read, saveReport, write, type Report, type SavedReport } from '../lib/account'
+import { DRAW_ZOOM, PlotMap, type Layer, type PlotMapHandle, type Tool } from './PlotMap'
+import { HINTS } from './hints'
+import { MapTopBar, ToolRail, type Recent } from './Toolbar'
+import { ReportView } from './Answers'
+import { ArrowButton } from './Buttons'
+import { Help, MyReports, Samples, type Sample } from './Panels'
+import { PrintSheet } from './PrintSheet'
+import { at, card, outlineBtn } from './ui'
+
+// saved: opened from My reports (shows its date and "Check again") rather than just checked
+type Check = { at: 'idle' } | { at: 'loading' } | { at: 'error'; message: string } | { at: 'done'; report: Report; saved: boolean }
+type View = 'check' | 'samples' | 'help' | 'reports'
+
+const ZOOM_NOTICE = 'Zoom in until you can see your field, then draw. Searching a village takes you there.'
+
+// "Recent plots": the last 10 checked plots, in this browser only. Anyone can edit localStorage, so each entry is checked.
+const RECENT_KEY = 'landhorizon.recent'
+function loadRecent(): Recent[] {
+  const list = read<unknown>(RECENT_KEY, [])
+  return Array.isArray(list) ? list.filter((r): r is Recent => isPolygon(r?.plot) && typeof r.ha === 'number' && typeof r.at === 'string') : []
+}
+
+export function ReportPage() {
+  const map = useRef<PlotMapHandle>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const running = useRef<AbortController | null>(null) // the check in flight, so Cancel can stop it
+  const [tool, setTool] = useState<Tool | null>(null)
+  const [plot, setPlot] = useState<Polygon | null>(null)
+  const [check, setCheck] = useState<Check>({ at: 'idle' })
+  // /login sends you to /report?view=reports
+  const [view, setView] = useState<View>(new URLSearchParams(location.search).get('view') === 'reports' ? 'reports' : 'check')
+  const [layer, setLayer] = useState<Layer>('satellite')
+  const [samples, setSamples] = useState<Sample[]>([])
+  const [recent, setRecent] = useState<Recent[]>(loadRecent)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [steps, setSteps] = useState({ undo: false, redo: false })
+  const [zoomedIn, setZoomedIn] = useState(false) // at field level: step 1 is done and drawing can start
+  const [user, setUser] = useState(currentUser)
+  const [reports, setReports] = useState(loadReports)
+  const [print, setPrint] = useState<{ image: string; report: Report } | null>(null)
+
+  useEffect(() => {
+    fetch('/sample-plots.geojson')
+      .then((r) => r.json())
+      .then((fc) => setSamples(fc.features.map((f: { properties: Sample; geometry: Polygon }) => ({ ...f.properties, geometry: f.geometry }))))
+      .catch(() => {}) // the test plots are a convenience; drawing still works without them
+  }, [])
+
+  // Esc always leaves the active tool (Terra Draw itself only drops the unfinished shape)
+  useEffect(() => {
+    if (!tool) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      map.current?.setTool(null)
+      setTool(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [tool])
+
+  function pickTool(t: Tool | null) {
+    // Shapes wait for field level, so a first plot isn't drawn across half the county
+    if (t && t !== 'text' && t !== 'edit' && (map.current?.zoom() ?? 0) < DRAW_ZOOM) {
+      setView('check')
+      setNotice(ZOOM_NOTICE)
+      return
+    }
+    map.current?.setTool(t)
+    setTool(t)
+    if (t && t !== 'text' && t !== 'edit') {
+      setPlot(null)
+      setCheck({ at: 'idle' })
+      setView('check')
+      forget()
+    }
+  }
+
+  /** A new or cleared plot: stop its check and drop its share link */
+  function forget() {
+    running.current?.abort()
+    history.replaceState(null, '', location.pathname)
+  }
+
+  function clear() {
+    map.current?.clear()
+    setTool(null)
+    setPlot(null)
+    setCheck({ at: 'idle' })
+    forget()
+  }
+
+  async function run(p: Polygon) {
+    running.current?.abort() // one check at a time: a late answer for the previous plot must never show
+    setView('check')
+    panel.current?.scrollTo(0, 0)
+    if (!insideArea(p)) {
+      setCheck({ at: 'error', message: 'This plot is outside the covered area. Draw it inside the Galați pilot area (the clear part of the map).' })
+      return
+    }
+    setCheck({ at: 'loading' })
+    const ac = (running.current = new AbortController())
+    const [r, where] = await Promise.all([getEvidence(p, ac.signal), placeName(p)])
+    if (ac.signal.aborted) return // cancelled: the plot is already back to "Check this plot"
+    if (!r.ok) return setCheck({ at: 'error', message: r.message })
+    const report: Report = { at: new Date().toISOString(), plot: p, data: r.data, place: where, mock: MOCK }
+    showReport(report, false)
+    remember(p, r.data.plot.area_ha)
+    // Logged in: every finished check goes to My reports (this browser only)
+    const u = currentUser()
+    setUser(u)
+    if (u && saveReport({ id: crypto.randomUUID(), ...report })) setReports(loadReports())
+  }
+
+  function showReport(report: Report, saved: boolean) {
+    setCheck({ at: 'done', report, saved })
+    history.replaceState(null, '', `#plot=${encodePlot(report.plot)}`) // the address bar is now a share link
+  }
+
+  /** A saved report opens as it was, with its date (no new request; Check again makes one) */
+  function openReport(r: SavedReport) {
+    running.current?.abort()
+    map.current?.show(r.plot)
+    setTool(null)
+    setPlot(r.plot)
+    showReport(r, true)
+    setView('check')
+    panel.current?.scrollTo(0, 0)
+  }
+
+  /** Stops a running check and goes back to the drawn plot, ready to check again */
+  function cancel() {
+    running.current?.abort()
+    setCheck({ at: 'idle' })
+  }
+
+  // Esc also cancels a running check
+  useEffect(() => {
+    if (check.at !== 'loading') return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && cancel()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [check.at])
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(location.href)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2500)
+    } catch {
+      setNotice('Copying is blocked here. Copy the address from the browser bar instead.')
+    }
+  }
+
+  /** Opens a shared link (#plot=…) once the map is ready */
+  function openShared() {
+    if (!location.hash.startsWith('#plot=')) return
+    const p = decodePlot(location.hash.slice(6))
+    if (p) showPlot(p)
+    else setNotice('That shared link has a broken plot in it. Draw the plot again.')
+  }
+
+  function remember(p: Polygon, ha: number) {
+    const key = JSON.stringify(p.coordinates)
+    const next = [{ plot: p, ha, at: new Date().toISOString() }, ...recent.filter((x) => JSON.stringify(x.plot.coordinates) !== key)].slice(0, 10)
+    setRecent(next)
+    write(RECENT_KEY, next) // private window or storage full: recent plots just won't survive a reload
+  }
+
+  async function locate() {
+    setNotice('Finding your location…')
+    const message = await map.current?.locate()
+    setNotice(message ?? null)
+    if (message) setTimeout(() => setNotice(null), 6000)
+  }
+
+  /** An example, recent or shared plot: show it on the map and check it */
+  function showPlot(p: Polygon) {
+    map.current?.show(p)
+    setTool(null)
+    setPlot(p)
+    run(p)
+  }
+
+  function switchLayer(l: Layer) {
+    map.current?.setLayer(l)
+    setLayer(l)
+  }
+
+  // Browser print = PDF: snapshot the map, render the print sheet, open the dialog ("Save as PDF")
+  // A saved report prints with the day it was checked, a fresh one with today
+  async function savePdf(report: Report, saved: boolean) {
+    if (!map.current) return
+    const image = await map.current.snapshot(report.plot)
+    flushSync(() => setPrint({ image, report: saved ? report : { ...report, at: new Date().toISOString() } }))
+    // The map photo is a fresh image: print once it has loaded, or Chrome prints an empty box (a broken one prints without it)
+    await (document.getElementById('print-map') as HTMLImageElement | null)?.decode().catch(() => {})
+    const title = document.title
+    document.title = `LandHorizon plot report ${new Date().toISOString().slice(0, 10)}` // default PDF file name
+    window.print()
+    document.title = title
+  }
+
+  return (
+    <>
+      {print && <PrintSheet {...print} />}
+      <div className="flex h-dvh flex-col gap-3 bg-cream p-3 text-forest print:hidden lg:gap-4 lg:p-4">
+        {/* Same paper bar as the landing nav once it detaches */}
+        <header className="flex h-16 shrink-0 items-center justify-between rounded-[14px] border border-forest/10 bg-paper/90 pl-5 pr-2 shadow-[0_8px_30px_-12px_rgba(8,32,25,0.25)]">
+          <nav aria-label="Plot page" className="flex items-center">
+            <a href="/" className="flex items-center rounded-lg" aria-label="LandHorizon home">
+              <Logo className="text-[1.15rem] text-forest" gap="gap-6" />
+            </a>
+            <span aria-hidden="true" className="ml-6 mr-3 h-[22px] w-px bg-forest/25" />
+            <ul className="flex items-center gap-3">
+              <NavItem active={view === 'check'} onClick={() => setView('check')}>Check a plot</NavItem>
+              <NavItem active={view === 'samples'} onClick={() => setView('samples')}>Example plots</NavItem>
+              <NavItem active={view === 'help'} onClick={() => setView('help')}>How it works</NavItem>
+              <NavItem active={view === 'reports'} onClick={() => setView('reports')}>My reports</NavItem>
+            </ul>
+          </nav>
+          <div className="flex items-center gap-2">
+            {MOCK && <span className="rounded-md bg-[#b3261e] px-3 py-1.5 text-sm font-semibold text-white">MOCK DATA: not a real answer</span>}
+            {user ? (
+              <span className="flex items-center gap-1 pl-2 text-[0.9375rem] text-ink-soft">
+                {user}
+                <button type="button" onClick={() => (logOut(), setUser(null))} className="h-11 cursor-pointer rounded-lg px-3 font-medium hover:text-forest">
+                  Log out
+                </button>
+              </span>
+            ) : (
+              <a href="/login" className="inline-flex h-11 items-center gap-2 rounded-lg px-3 font-medium text-ink-soft transition-colors hover:text-forest">
+                <SignIn weight="bold" className="size-4" aria-hidden="true" />
+                Log in
+              </a>
+            )}
+            <a href="/" className="inline-flex h-11 items-center gap-2 rounded-lg px-4 font-medium text-ink-soft transition-colors hover:text-forest">
+              <ArrowLeft weight="bold" className="size-4" aria-hidden="true" />
+              Back to home
+            </a>
+          </div>
+        </header>
+
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_420px] gap-3 lg:gap-4">
+          {/* The map in the hero's inset frame */}
+          <div className="relative isolate overflow-hidden rounded-(--radius-frame) bg-forest-deep">
+            <ToolRail
+              tool={tool}
+              hasPlot={plot !== null}
+              recent={recent}
+              onTool={pickTool}
+              history={steps}
+              onUndo={() => map.current?.undo()}
+              onRedo={() => map.current?.redo()}
+              onClear={clear}
+              onLocate={locate}
+              onRecent={(r) => showPlot(r.plot)}
+            />
+            <MapTopBar layer={layer} notice={notice} onLayer={switchLayer} onPlace={(bbox) => map.current?.fitBounds(bbox)} />
+
+            <PlotMap
+              ref={map}
+              onReady={openShared}
+              onFinish={(p) => (setPlot(p), setTool(null))}
+              onEdit={(p) => (setPlot(p), setCheck({ at: 'idle' }))}
+              onCheck={() => plot && run(plot)}
+              onHistory={setSteps}
+              onZoom={(z) => {
+                setZoomedIn(z >= DRAW_ZOOM)
+                if (z >= DRAW_ZOOM) setNotice((n) => (n === ZOOM_NOTICE ? null : n))
+              }}
+              canCheck={check.at === 'idle'}
+            />
+            {/* The hero's shade: darker top and bottom edges so the paper controls sit calmly on the photo */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[5] rounded-[inherit] bg-[linear-gradient(180deg,rgba(8,32,25,0.42)_0%,rgba(8,32,25,0)_20%,rgba(8,32,25,0)_78%,rgba(8,32,25,0.38)_100%)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.07)]"
+            />
+            {/* While a check runs, the hero's lime scan sweeps the map */}
+            {check.at === 'loading' && (
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[6] overflow-hidden">
+                <div className="lh-scan absolute inset-y-0 left-0 w-[30%] bg-[linear-gradient(90deg,rgba(197,245,74,0)_0%,rgba(197,245,74,0.3)_80%,rgba(244,255,214,0.9)_100%)] mix-blend-screen" />
+              </div>
+            )}
+
+          </div>
+
+          {/* The report column */}
+          <aside className="flex min-h-0 flex-col">
+            <div ref={panel} className="min-h-0 flex-1 overflow-y-auto px-2 pb-6 pt-4">
+              {view === 'samples' && <Samples samples={samples} onPick={showPlot} onBack={() => setView('check')} />}
+              {view === 'help' && <Help onBack={() => setView('check')} />}
+              {view === 'reports' && (
+                <MyReports
+                  user={user}
+                  reports={reports}
+                  onOpen={openReport}
+                  onPdf={(r) => (openReport(r), savePdf(r, true))}
+                  onDelete={(id) => (deleteReport(id), setReports(loadReports()))}
+                  onDraw={() => pickTool('polygon')}
+                  onBack={() => setView('check')}
+                />
+              )}
+              {view === 'check' && (
+                <CheckPanel
+                  check={check}
+                  plot={plot}
+                  tool={tool}
+                  zoomedIn={zoomedIn}
+                  onDraw={() => pickTool('polygon')}
+                  onRun={() => plot && run(plot)}
+                  onSamples={() => setView('samples')}
+                  onCancel={cancel}
+                />
+              )}
+            </div>
+            <footer className="shrink-0 border-t border-forest/10 px-2 pt-3">
+              {/* Only once there is a report; share and save stay one click away however far you scroll */}
+              {check.at === 'done' && view === 'check' && (
+                <div style={at(300)} className="lh-fade mb-2.5 grid grid-cols-2 gap-2.5">
+                  <button type="button" onClick={copyLink} className={outlineBtn}>
+                    {copied ? <CheckIcon weight="bold" className="size-4" aria-hidden="true" /> : <LinkSimple weight="bold" className="size-4" aria-hidden="true" />}
+                    {copied ? 'Link copied' : 'Copy link'}
+                  </button>
+                  <button type="button" onClick={() => savePdf(check.report, check.saved)} className={outlineBtn}>
+                    <FilePdf weight="bold" className="size-4" aria-hidden="true" />
+                    Save as PDF
+                  </button>
+                </div>
+              )}
+              <p className="text-[0.6875rem] leading-relaxed text-ink-mute">
+                A screening tool, not a geotechnical study or land survey. Contains modified Copernicus Sentinel data and modified
+                Copernicus Emergency Management Service information (GFM).
+              </p>
+            </footer>
+          </aside>
+        </div>
+      </div>
+    </>
+  )
+}
+
+function CheckPanel({ check, plot, tool, zoomedIn, onDraw, onRun, onSamples, onCancel }: {
+  check: Check
+  plot: Polygon | null
+  tool: Tool | null
+  zoomedIn: boolean
+  onDraw: () => void
+  onRun: () => void
+  onSamples: () => void
+  onCancel: () => void
+}) {
+  // Tools that work on top of a report (notes, edit) explain themselves here too
+  const hint = tool && (
+    <p className="mb-5 rounded-[4px] border border-lime-deep/60 bg-lime/20 px-4 py-3 text-[0.9375rem] leading-snug" role="status">
+      {HINTS[tool]} <span className="text-ink-mute">Press Esc when you are done.</span>
+    </p>
+  )
+
+  if (check.at === 'done') return <ReportView report={check.report} saved={check.saved} hint={hint} onRun={onRun} onDraw={onDraw} />
+
+  if (check.at === 'loading')
+    return (
+      <div aria-live="polite">
+        <h1 className="text-[2.5rem] leading-[1.02] tracking-[-0.02em]">Reading the records…</h1>
+        <p className="mt-3 text-ink-soft">
+          Radar passes, ground motion and elevation for this exact shape.{' '}
+          <button type="button" onClick={onCancel} className="cursor-pointer font-medium text-green-mid underline underline-offset-2 hover:text-forest">
+            Cancel
+          </button>
+        </p>
+        <div className="mt-6 space-y-4">
+          {ANSWERS.map(({ id, title }) => (
+            <div key={id} className={`${card} h-[132px] motion-safe:animate-pulse`}><p className="font-medium text-ink-mute">{title}</p></div>
+          ))}
+        </div>
+      </div>
+    )
+
+  // Live steps: the one you're on is lime, finished ones get a tick
+  const drawing = tool !== null && tool !== 'text' && tool !== 'edit'
+  // Step 1 is done once the map shows fields (search or zoom), not just because Draw was pressed
+  const found = plot !== null || zoomedIn
+  // Fills the panel's height so the buttons always sit just above the footer line, on any screen height
+  return (
+    <div className="flex min-h-full flex-col">
+      {tool === 'text' || tool === 'edit' ? hint : null}
+      <h1 className="lh-in text-[2.5rem] leading-[1.02] tracking-[-0.02em]">Check a plot</h1>
+      {check.at === 'error' ? (
+        <p role="alert" className="mt-5 rounded-[4px] border border-[#b3261e]/30 bg-[#b3261e]/[0.06] px-4 py-3 text-[0.9375rem] text-[#7a1a14]">
+          {check.message}
+        </p>
+      ) : (
+        <p style={at(80, 8)} className="lh-in mt-3 text-[1.0625rem] leading-relaxed text-ink-soft">
+          Three answers from satellite records, for the exact shape of your land.
+        </p>
+      )}
+
+      <ol style={at(150, 10)} className="lh-in relative mt-7 space-y-6">
+        <span aria-hidden="true" className="dots-y absolute bottom-3 left-[13px] top-3 text-green-mid/40" />
+        <Step n={1} state={found ? 'done' : 'now'} title="Find your land">
+          Search a village, then zoom in until you can see your field. Only the Galați pilot area, inside the dotted line, is covered.
+        </Step>
+        <Step n={2} state={plot ? 'done' : drawing || found ? 'now' : 'later'} title="Draw its outline">
+          {drawing ? (
+            <span className="mt-1.5 block rounded-[4px] border border-lime-deep/60 bg-lime/20 px-3 py-2 text-forest">
+              {HINTS[tool]} <span className="text-ink-mute">Esc stops drawing.</span>
+            </span>
+          ) : (
+            'Press Draw on the map and click the corners of your plot.'
+          )}
+        </Step>
+        <Step n={3} state={plot ? 'now' : 'later'} title="Check it">
+          {plot ? (
+            <>
+              Your plot is <span className="tabular font-medium text-forest">{formatHa(areaHa(plot.coordinates[0]))}</span>. What you'll get:
+            </>
+          ) : (
+            "What you'll get:"
+          )}
+          <Preview />
+        </Step>
+      </ol>
+
+      {/* One row: the main action, and the test plots beside it */}
+      <div style={at(230, 8)} className="lh-in mt-auto flex gap-2.5 pt-8 [&>*:first-child]:flex-1">
+        {plot && check.at === 'idle' ? (
+          <ArrowButton onClick={onRun}>Check this plot</ArrowButton>
+        ) : (
+          !drawing && <ArrowButton onClick={onDraw}>{check.at === 'error' ? 'Draw another plot' : 'Start drawing'}</ArrowButton>
+        )}
+        {!plot && (
+          <button type="button" onClick={onSamples} className={`${outlineBtn} h-14`}>Try an example plot</button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Step 3 shows the report's three answers as a dashed outline, so a first-time visitor sees what they'll get */
+function Preview() {
+  return (
+    <dl className="mt-2.5 divide-y divide-dashed divide-forest/20 rounded-[4px] border border-dashed border-forest/25 text-[0.8125rem] leading-snug">
+      {ANSWERS.map(({ id, title, preview }) => (
+        <div key={id} className="px-3 py-2">
+          <dt className="inline font-medium text-forest">{title}</dt>
+          <dd className="inline"> · {preview}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function Step({ n, state, title, children }: { n: number; state: 'done' | 'now' | 'later'; title: string; children: ReactNode }) {
+  return (
+    <li className={`relative flex gap-4 transition-opacity ${state === 'later' ? 'opacity-55' : ''}`} aria-current={state === 'now' ? 'step' : undefined}>
+      <span
+        className={`tabular grid size-7 shrink-0 place-items-center rounded-full border text-[0.8125rem] font-semibold transition-colors ${
+          state === 'now' ? 'border-lime-deep bg-lime text-forest-deep' : state === 'done' ? 'border-forest bg-forest text-lime' : 'border-forest/20 bg-cream'
+        }`}
+      >
+        {state === 'done' ? <CheckIcon weight="bold" className="size-3.5" aria-label="Done" /> : n}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{title}</p>
+        <div className="mt-0.5 text-[0.9375rem] leading-relaxed text-ink-soft">{children}</div>
+      </div>
+    </li>
+  )
+}
+
+function NavItem({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-current={active ? 'page' : undefined}
+        className={`nav-link cursor-pointer rounded-lg px-3 py-2 text-[1.0625rem] font-medium ${active ? 'text-forest' : 'text-ink-soft hover:text-forest'}`}
+      >
+        {active && <span aria-hidden="true" className="absolute left-0 top-1/2 size-1.5 -translate-x-0.5 -translate-y-1/2 rounded-full bg-green-mid" />}
+        {children}
+      </button>
+    </li>
+  )
+}
+

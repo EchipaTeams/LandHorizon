@@ -1,0 +1,986 @@
+@import "tailwindcss";
+
+@theme {
+  --color-forest: #0d2e23;
+  --color-forest-deep: #082019;
+  --color-green-mid: #186b54;
+  --color-lime: #c5f54a;
+  --color-lime-deep: #a9dc2c;
+  --color-water: #d7e6f1;
+  --color-water-deep: #3f7fb0;
+  --color-cream: #f3efe5;
+  --color-cream-soft: #e8e2d2;
+  --color-paper: #faf8f2;
+  /* text tints derived from forest, never neutral gray */
+  --color-ink: #0d2e23;
+  --color-ink-soft: #3d5a4f;
+  --color-ink-mute: #4b6359; /* darkened 2026-11-24 (was #5f786e): 5.0–6.1:1 on the creams, still lighter than ink-soft */
+  --color-on-dark: #eef2ea;
+  --color-on-dark-soft: #b9c9bf;
+
+  --font-display: "Gambetta", "Iowan Old Style", Georgia, serif;
+  --font-sans: "General Sans", ui-sans-serif, system-ui, sans-serif;
+  /* Brand wordmark only ("LandHorizon" in nav and footer) */
+  --font-brand: "Switzer", "General Sans", ui-sans-serif, system-ui, sans-serif;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+
+  --radius-frame: 28px;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+    scroll-padding-top: 96px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+  body {
+    background: var(--color-cream);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: var(--color-lime);
+    color: var(--color-forest-deep);
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  a {
+    text-underline-offset: 0.2em;
+    text-decoration-thickness: 1px;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-green-mid);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  .on-dark :focus-visible {
+    outline-color: var(--color-lime);
+  }
+  html {
+    /* Native scrollbar hidden: the ScrollRail component shows the position (and can be clicked/dragged) */
+    scrollbar-width: none;
+  }
+  html::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@layer components {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+  /* Dotted survey line used by callouts */
+  .dots-x {
+    background-image: radial-gradient(circle, currentColor 1px, transparent 1.4px);
+    background-size: 6px 3px;
+    background-repeat: repeat-x;
+    background-position: left center;
+    height: 3px;
+  }
+  .dots-y {
+    background-image: radial-gradient(circle, currentColor 1px, transparent 1.4px);
+    background-size: 3px 6px;
+    background-repeat: repeat-y;
+    background-position: center top;
+    width: 3px;
+  }
+  /* Nav links: on hover a lime dot leads, then the link grows from its left edge. Leaving is quicker. */
+  .nav-link {
+    position: relative;
+    display: inline-block;
+    transform-origin: 12px 50%;
+    transition:
+      transform 160ms var(--ease-out-expo),
+      color 160ms ease;
+  }
+  .nav-link::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    margin-top: -3px;
+    border-radius: 50%;
+    background: var(--color-lime);
+    opacity: 0;
+    transform: translateX(-6px) scale(0.4);
+    transition:
+      transform 160ms var(--ease-out-expo),
+      opacity 120ms ease;
+  }
+  nav:not(.on-dark) .nav-link::before {
+    background: var(--color-green-mid);
+  }
+  .nav-link:focus-visible::before {
+    opacity: 1;
+    transform: translateX(-2px) scale(1);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .nav-link:hover {
+      transform: scale(1.12);
+      transition:
+        transform 280ms var(--ease-out-expo) 40ms,
+        color 200ms ease;
+    }
+    /* scale(0.89) cancels the parent's 1.12 so the dot stays 6px */
+    .nav-link:hover::before {
+      opacity: 1;
+      transform: translateX(-2px) scale(0.89);
+      transition:
+        transform 200ms var(--ease-out-expo),
+        opacity 150ms ease;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nav-link,
+    .nav-link::before {
+      transition: none;
+    }
+    .nav-link:hover {
+      transform: none;
+    }
+  }
+
+  /* Question form (QuestionDialog.tsx): fades and rises in */
+  .question-dialog {
+    transition:
+      opacity 0.25s ease,
+      transform 0.35s var(--ease-out-expo),
+      overlay 0.25s allow-discrete,
+      display 0.25s allow-discrete;
+  }
+  .question-dialog:not([open]) {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  @starting-style {
+    .question-dialog[open] {
+      opacity: 0;
+      transform: translateY(10px) scale(0.98);
+    }
+  }
+  .question-dialog::backdrop {
+    transition:
+      opacity 0.25s ease,
+      overlay 0.25s allow-discrete,
+      display 0.25s allow-discrete;
+  }
+  @starting-style {
+    .question-dialog[open]::backdrop {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .question-dialog,
+    .question-dialog::backdrop {
+      transition: none;
+    }
+  }
+
+  /* Film grain for the forest panels, so they read as material rather than flat fills */
+  .grain {
+    position: relative;
+    isolation: isolate;
+  }
+  .grain::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.16;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    border-radius: inherit;
+  }
+  .grain > * {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+/*
+ * Audience cards ("For land buyers and builders"). Desktop with a mouse only.
+ * The hovered card opens wide over its neighbours while the camera pulls back, its plot draws itself and a
+ * "Sample plot" legend appears. The neighbours narrow, fade to muted colour and keep only their title.
+ * Unlayered on purpose: it has to beat the `lg:flex-1` utility on the cards.
+ * Phones, tablets, touch and reduced motion keep three equal cards with all text visible.
+ */
+/* The parcel lines around the cards drift up to 18 × 12 px against the mouse (--px/--py, -0.5…0.5, set in Audiences.tsx) */
+@media (prefers-reduced-motion: no-preference) {
+  .who-parcels {
+    translate: calc(var(--px, 0) * -36px) calc(var(--py, 0) * -24px);
+    transition: translate 1200ms var(--ease-out-expo);
+  }
+}
+
+.who-plot-fill,
+.who-plot-line,
+.who-plot-corner,
+.who-tag {
+  opacity: 0;
+}
+
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .who-card {
+    /* Going back to three equal cards waits a beat, so crossing the gap between two cards doesn't flicker */
+    transition: flex-grow 850ms var(--ease-out-expo) 140ms;
+  }
+  .who-card:hover,
+  .who-grid:has(.who-card:hover) .who-card {
+    transition-delay: 0ms;
+  }
+  .who-card:hover {
+    flex-grow: 2.35;
+  }
+
+  /* Camera pulls back as the card widens; neighbours lose colour */
+  .who-zoom {
+    transform: scale(1.08);
+    transition: transform 1400ms var(--ease-out-expo);
+  }
+  .who-card:hover .who-zoom {
+    transform: scale(1);
+  }
+  .who-media img {
+    transition: filter 600ms var(--ease-out-quart);
+  }
+  .who-grid:has(.who-card:hover) .who-card:not(:hover) .who-media img {
+    filter: saturate(0.45) brightness(0.72);
+  }
+
+  /* Only the open card keeps its lime tile and its full text */
+  .who-tile {
+    transition:
+      background-color 400ms var(--ease-out-quart),
+      color 400ms var(--ease-out-quart);
+  }
+  .who-grid:has(.who-card:hover) .who-card:not(:hover) .who-tile {
+    background-color: rgb(255 255 255 / 0.14);
+    color: var(--color-on-dark);
+  }
+  /* The narrow cards' text collapses to 0 height (not just fades), so every title sits on the same bottom line
+     whatever its hidden text would wrap to */
+  .who-more {
+    grid-template-rows: 1fr;
+    transition:
+      grid-template-rows 450ms var(--ease-out-quart),
+      opacity 450ms var(--ease-out-quart) 250ms;
+  }
+  .who-grid:has(.who-card:hover) .who-card:not(:hover) .who-more {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition-duration: 450ms, 180ms;
+    transition-delay: 0ms;
+  }
+
+  /* The plot: outline draws around the parcel, then the corners and a soft fill, then the legend */
+  .who-plot-line {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    transition:
+      stroke-dashoffset 250ms ease-out,
+      opacity 250ms ease-out;
+  }
+  .who-card:hover .who-plot-line {
+    opacity: 1;
+    stroke-dashoffset: 0;
+    transition:
+      stroke-dashoffset 1100ms cubic-bezier(0.65, 0, 0.35, 1) 300ms,
+      opacity 150ms linear 300ms;
+  }
+  .who-plot-corner {
+    transition: opacity 200ms ease-out;
+  }
+  .who-card:hover .who-plot-corner {
+    opacity: 1;
+    transition: opacity 300ms ease-out calc(450ms + var(--i) * 180ms);
+  }
+  .who-plot-fill {
+    transition: opacity 250ms ease-out;
+  }
+  .who-card:hover .who-plot-fill {
+    opacity: 0.16;
+    transition: opacity 600ms ease-out 1300ms;
+  }
+  .who-tag {
+    translate: 0 -4px;
+    transition:
+      opacity 200ms ease-out,
+      translate 200ms ease-out;
+  }
+  .who-card:hover .who-tag {
+    opacity: 1;
+    translate: 0 0;
+    transition:
+      opacity 500ms var(--ease-out-quart) 1200ms,
+      translate 500ms var(--ease-out-quart) 1200ms;
+  }
+}
+
+/*
+ * "Four answers" cards (Checks.tsx), every screen size since 2026-11-29: each sample card plays its own data once it
+ * is fully on screen (desktop: as you scroll to it; phones: when you swipe to it, again each time you come back).
+ * Before, they started with the card still mostly below the screen and were over in under a second (Sara: "too fast
+ * to tell, or they don't work at all"). `.ans-anim` is only added when motion is allowed; `.is-on` starts a card.
+ * Transitions sit on the `.is-on` state only, so taking `.is-on` off resets a card instantly, unseen.
+ * Flood grid: one moving mask, not one animation per cell: every animated cell became its own compositor layer, and
+ * making 132 of them at once stalled slower laptops (measured 2026-11-25 at 4x CPU slowdown: 67-83 ms frames).
+ */
+.ans-anim:not(.is-on) .flood-grid {
+  clip-path: inset(0 0 100% 0);
+}
+.ans-anim.is-on .flood-grid {
+  clip-path: inset(0);
+  transition: clip-path 1.2s cubic-bezier(0.45, 0, 0.55, 1);
+}
+.ans-anim:not(.is-on) .flood-wet {
+  background-color: var(--color-cream-soft);
+}
+.ans-anim.is-on .flood-wet {
+  transition: background-color 500ms ease calc(1.2s + var(--w) * 300ms);
+}
+/* Ground: the line draws through the ten years, then the dot lands on today */
+.ans-anim:not(.is-on) .move-line {
+  stroke-dashoffset: 1;
+}
+.ans-anim .move-line {
+  stroke-dasharray: 1;
+}
+.ans-anim.is-on .move-line {
+  transition: stroke-dashoffset 2s cubic-bezier(0.45, 0, 0.55, 1) 200ms;
+}
+.ans-anim .move-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.ans-anim:not(.is-on) .move-dot {
+  opacity: 0;
+  scale: 0.5;
+}
+.ans-anim.is-on .move-dot {
+  transition: opacity 400ms ease 2.1s, scale 500ms var(--ease-out-expo) 2.1s;
+}
+/* Height: the river rises, then the plot and the 2.4 m mark appear */
+.ans-anim .height-water {
+  transform-box: view-box;
+  transform-origin: 0 156px;
+}
+.ans-anim:not(.is-on) .height-water {
+  scale: 1 0;
+}
+.ans-anim.is-on .height-water {
+  transition: scale 1.3s var(--ease-out-expo) 200ms;
+}
+.ans-anim:not(.is-on) :is(.height-plot, .height-dim) {
+  opacity: 0;
+}
+.ans-anim:not(.is-on) .height-dim {
+  translate: 0 10px;
+}
+.ans-anim.is-on .height-plot {
+  transition: opacity 600ms ease 900ms;
+}
+.ans-anim.is-on .height-dim {
+  transition: opacity 600ms ease 1.3s, translate 700ms var(--ease-out-expo) 1.3s;
+}
+/* Future: flooding's level lights up, then ground movement's */
+.ans-anim:not(.is-on) .like-on {
+  background-color: var(--color-cream);
+  color: rgb(75 99 89 / 0.7);
+}
+.ans-anim.is-on .like-on {
+  transition: background-color 700ms ease 400ms, color 700ms ease 400ms;
+}
+.ans-anim.is-on li + li .like-on {
+  transition-delay: 1s;
+}
+
+/*
+ * Data panel ("Built on open European satellite data", DataSection.tsx). The panel animates its own data once it
+ * scrolls in (.is-in). Reveals are one moving mask rectangle each (.dt-wipe), not one animation
+ * per cell or line: ~250 separately animated SVG shapes made scrolling stutter on slower laptops. Without .dt-anim (reduced motion, or before JS) everything shows in its final state.
+ */
+.dt-dot,
+.dt-ping,
+.dt-sweep {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.dt-ping,
+.dt-sweep {
+  opacity: 0;
+}
+.dt-reel-strip {
+  transform: translateY(calc(var(--to) * -1em));
+}
+
+.dt-anim:not(.is-in) .dt-wipe {
+  transform: var(--from);
+}
+.dt-anim:not(.is-in) .dt-dot {
+  opacity: 0;
+}
+.dt-anim:not(.is-in) .dt-reel-strip {
+  transform: none;
+}
+
+/* One moving mask rectangle per reveal (grid lines, radar pixels, elevation wave) */
+.dt-anim.is-in .dt-wipe {
+  animation: dt-wipe var(--dur) var(--ease) var(--d) both;
+}
+.dt-anim.is-in .dt-dot {
+  animation: dt-drop 650ms var(--ease-out-expo) var(--d) both;
+}
+.dt-anim.is-in .dt-ping {
+  animation: dt-ping 900ms var(--ease-out-quart) var(--d) both;
+}
+.dt-anim.is-in .dt-sweep {
+  animation: dt-sweep 1250ms cubic-bezier(0.45, 0, 0.25, 1) var(--d) both;
+}
+.dt-anim.is-in .dt-reel-strip {
+  animation: dt-roll 1400ms var(--ease-out-expo) var(--d) both;
+}
+
+@keyframes dt-wipe {
+  from { transform: var(--from); }
+}
+@keyframes dt-drop {
+  from { opacity: 0; transform: translateY(-36px) scale(0.7); }
+}
+@keyframes dt-ping {
+  0% { opacity: 0.9; transform: scale(1); }
+  100% { opacity: 0; transform: scale(3.2); }
+}
+@keyframes dt-sweep {
+  0% { opacity: 1; transform: translateX(0); }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(1140px); }
+}
+@keyframes dt-roll {
+  from { transform: none; }
+}
+
+/* Plot report PDF (ReportPage PrintSheet): A4 portrait, browser print dialog */
+@page {
+  size: A4;
+  margin: 12mm;
+}
+@media print {
+  html,
+  body {
+    background: #fff;
+  }
+}
+
+/* Plot page (src/report): the landing's finish. One entrance on load (map settles, panel rises out of a blur), a short
+   reveal per report with rolling numbers, the hero's lime scan while a check runs, and callouts that draw themselves.
+   Everything sits behind prefers-reduced-motion: without motion the final state simply shows. */
+.lh-reel-strip {
+  transform: translateY(calc(var(--to) * -1em));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lh-in {
+    animation: lh-rise 720ms var(--ease-out-expo) var(--d, 0ms) both;
+  }
+  .lh-fade {
+    animation: lh-fade 600ms ease-out var(--d, 0ms) both;
+  }
+  .lh-reel-strip {
+    animation: lh-roll 1300ms var(--ease-out-expo) var(--d, 0ms) both;
+  }
+  .lh-scan {
+    animation: lh-scan 1700ms cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  }
+  .lh-ping {
+    animation: lh-ping 900ms var(--ease-out-quart) 80ms both;
+  }
+  .lh-draw {
+    transform-origin: left center;
+    animation: lh-draw 420ms var(--ease-out-expo) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lh-scan {
+    display: none;
+  }
+}
+@keyframes lh-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--y, 12px));
+    filter: blur(6px);
+  }
+}
+@keyframes lh-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes lh-roll {
+  from {
+    transform: none;
+  }
+}
+/* The band is 30% of the frame wide: -100% to 340% of its own width crosses the whole frame */
+@keyframes lh-scan {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+@keyframes lh-ping {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(3.2);
+  }
+}
+@keyframes lh-draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Shape row (Toolbar.tsx): the Shapes button's row extends out of the rail to the right, then each shape slides in
+   after the last. The clip reaches past the box so the pill's shadow is never cut once it is open. */
+@media (prefers-reduced-motion: no-preference) {
+  .lh-shape-row {
+    animation: lh-extend 460ms var(--ease-out-expo) both;
+  }
+  .lh-shape-row > * {
+    animation: lh-shape-in 380ms var(--ease-out-expo) calc(90ms + var(--i) * 55ms) both;
+  }
+}
+@keyframes lh-extend {
+  from {
+    clip-path: inset(-40px 100% -40px -40px);
+  }
+  to {
+    clip-path: inset(-40px -40px -40px -40px);
+  }
+}
+@keyframes lh-shape-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+
+/* Map controls: MapLibre's grey defaults dressed like the rail and search bar (paper, hairline, soft shadow).
+   Prefixed with .maplibregl-map to outrank maplibre-gl.css whatever order the two files load in. */
+.maplibregl-map .maplibregl-ctrl-bottom-right .maplibregl-ctrl {
+  margin: 0 16px 16px 0;
+}
+.maplibregl-map .maplibregl-ctrl-bottom-left .maplibregl-ctrl {
+  margin: 0 0 16px 16px;
+}
+.maplibregl-map .maplibregl-ctrl-group:not(:empty) {
+  overflow: hidden;
+  border: 1px solid rgb(13 46 35 / 0.1);
+  border-radius: 12px;
+  background: rgb(250 248 242 / 0.9);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 8px 30px -12px rgb(8 32 25 / 0.35);
+}
+.maplibregl-map .maplibregl-ctrl-group button {
+  width: 40px;
+  height: 40px;
+  transition: background-color 150ms ease-out;
+}
+.maplibregl-map .maplibregl-ctrl-group button + button {
+  border-top: 1px solid rgb(13 46 35 / 0.12);
+}
+.maplibregl-map .maplibregl-ctrl-group button:not(:disabled):hover {
+  background-color: rgb(13 46 35 / 0.06);
+}
+.maplibregl-map .maplibregl-ctrl-group button:focus:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--color-green-mid);
+  outline-offset: -4px;
+  border-radius: 8px;
+}
+.maplibregl-map .maplibregl-ctrl button.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 5v14M5 12h14' fill='none' stroke='%230d2e23' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-size: 18px;
+}
+.maplibregl-map .maplibregl-ctrl button.maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12h14' fill='none' stroke='%230d2e23' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-size: 18px;
+}
+/* The scale keeps its ruler shape (its width is the distance), in forest on paper */
+.maplibregl-map .maplibregl-ctrl-scale {
+  border: 1.5px solid var(--color-forest);
+  border-top: 0;
+  border-radius: 0 0 2px 2px;
+  padding: 5px 6px 3px;
+  background: rgb(250 248 242 / 0.9);
+  color: var(--color-forest);
+  font: 500 11px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 8px 30px -12px rgb(8 32 25 / 0.35);
+}
+.maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact {
+  border: 1px solid rgb(13 46 35 / 0.1);
+  border-radius: 10px;
+  background: rgb(250 248 242 / 0.9);
+  backdrop-filter: blur(24px);
+  color: var(--color-ink-soft);
+  font: 500 11px/20px var(--font-sans);
+  box-shadow: 0 8px 30px -12px rgb(8 32 25 / 0.35);
+}
+.maplibregl-map .maplibregl-ctrl-attrib a {
+  color: var(--color-ink-soft);
+}
+.maplibregl-map .maplibregl-ctrl-attrib a:hover {
+  color: var(--color-forest);
+  text-decoration: underline;
+}
+.maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  background-color: rgb(13 46 35 / 0.06);
+}
+
+/* Flood grid on the plot page (FloodGrid in ReportPage.tsx): the landing's pop-in, as keyframes that start with the
+   card (no scroll trigger there). One CSS animation per cell, never a GSAP tween each (AGENTS.md, Motion).
+   Screen only: the PDF sheet appears at print time, so Chrome would print the cells at their invisible first frame. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .lh-flood .flood-cell {
+    animation: lh-cell 500ms var(--ease-out-expo) calc(320ms + var(--d) * 4ms) both;
+  }
+  .lh-flood .flood-wet {
+    animation:
+      lh-cell 500ms var(--ease-out-expo) calc(320ms + var(--d) * 4ms) both,
+      lh-wet 600ms ease 1100ms both;
+  }
+}
+@keyframes lh-cell {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+@keyframes lh-wet {
+  from {
+    background-color: var(--color-cream-soft);
+  }
+}
+
+/* Report charts (src/report/Charts.tsx): lines draw themselves like on the landing. pathLength=1, so dash 1 → 0.
+   Screen only, like the flood grid: in print the line would be caught undrawn. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .lh-line {
+    stroke-dasharray: 1;
+    animation: lh-dash 1400ms var(--ease-out-expo) 450ms both;
+  }
+}
+@keyframes lh-dash {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/*
+ * "Four answers" on phones and tablets (below lg, Checks.tsx): the four answers are one swipe row. Each slide's --p
+ * (0..1, written by AnswerChips' scroll handler) is how far it has arrived, and its photo settles with the thumb.
+ * The data itself plays on a timer once a slide has arrived ("Four answers" cards above, .ans-anim / .is-on); tied
+ * to the thumb it was finished before the slide landed (2026-11-29).
+ * --in goes 0 -> 1 once as the row scrolls in, so the first slide's photo settles too. Without motion (or JS) both
+ * stay 1, the registered initial value: every slide in its final state. Desktop never reads them.
+ */
+@property --p {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --in {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+.swipe-row {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.swipe-row::-webkit-scrollbar {
+  display: none;
+}
+/* Chip labels turn light as the gliding highlight (--at) reaches them, so no label is ever light on cream mid-swipe */
+.answer-chip {
+  --near: clamp(0, 1.5 - 2 * max(var(--at, 0) - var(--i), var(--i) - var(--at, 0)), 1);
+  color: color-mix(in srgb, var(--color-on-dark) calc(var(--near) * 100%), var(--color-ink-soft));
+}
+@media (max-width: 1023.98px) and (prefers-reduced-motion: no-preference) {
+  .swipe-row.swipe-anim {
+    --in: 0;
+  }
+  .swipe-row.swipe-anim.is-in {
+    --in: 1;
+    transition: --in 1.6s var(--ease-out-expo);
+  }
+  .swipe-row article {
+    --k: calc(var(--p) * var(--in));
+  }
+  .swipe-row .check-visual img {
+    transform: scale(calc(1.08 - var(--k) * 0.08));
+  }
+  /* Depth while swiping: the sample card trails the photo by up to 24 px, the text by 48 px and fades in. --d is the
+     slide's signed distance (-1..1) from AnswerChips. Transform and opacity only. */
+  .swipe-row .check-visual > div {
+    transform: translateX(calc(var(--d, 0) * 24px));
+  }
+  .swipe-row .swipe-text,
+  .swipe-row .swipe-checks {
+    transform: translateX(calc(var(--d, 0) * 48px));
+    opacity: calc(0.25 + var(--p) * 0.75);
+  }
+}
+
+/* Menu sheet on phones and tablets (Nav.tsx): the sheet unfolds from the top, then the links and the two actions rise
+   one after another (--i). Opening only; closing is instant. Reduced motion: it simply appears. */
+@media (prefers-reduced-motion: no-preference) {
+  .menu-sheet {
+    animation: menu-sheet-in 460ms var(--ease-out-expo) both;
+  }
+  .menu-sheet li,
+  .menu-sheet .menu-actions {
+    animation: menu-item-in 560ms var(--ease-out-expo) both;
+    animation-delay: calc(90ms + var(--i) * 45ms);
+  }
+}
+@keyframes menu-sheet-in {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes menu-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+/* Closing = the opening played backwards: the actions leave first, then the links from the last one up, each sinking
+   14 px and fading; then the sheet folds back up into the bar. Same distances, mirrored curve (expo-in). Nav.tsx waits
+   CLOSE_MS (680) before it removes the sheet. */
+@media (prefers-reduced-motion: no-preference) {
+  .menu-sheet.is-closing {
+    animation: menu-sheet-out 460ms cubic-bezier(0.7, 0, 0.84, 0) 200ms both;
+  }
+  .menu-sheet.is-closing li,
+  .menu-sheet.is-closing .menu-actions {
+    animation: menu-item-out 400ms cubic-bezier(0.7, 0, 0.84, 0) both;
+    animation-delay: calc((5 - var(--i)) * 45ms);
+  }
+}
+@keyframes menu-sheet-out {
+  from {
+    clip-path: inset(0);
+  }
+  to {
+    clip-path: inset(0 0 100% 0);
+  }
+}
+@keyframes menu-item-out {
+  to {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+/* Arrival mark (Nav.tsx, arrive()): after a menu link, the section's title gets a lime underline that glows in, holds
+   and fades, so you see where you landed. A colour change, not movement, so it runs for reduced motion too. */
+.nav-arrived {
+  text-decoration-line: underline;
+  text-decoration-thickness: 4px;
+  text-underline-offset: 0.16em;
+  text-decoration-skip-ink: none;
+  animation: nav-arrived 2.2s ease both;
+}
+@keyframes nav-arrived {
+  0% {
+    text-decoration-color: transparent;
+  }
+  18%,
+  70% {
+    text-decoration-color: var(--color-lime-deep);
+  }
+  100% {
+    text-decoration-color: transparent;
+  }
+}
+
+/* BlindSpots chat (desktop): the seller's "typing…" dots. The indicator itself only shows while GSAP plays the chat. */
+@media (prefers-reduced-motion: no-preference) {
+  .chat-dot {
+    animation: chat-dot 1s ease-in-out infinite;
+  }
+  .chat-dot:nth-child(2) {
+    animation-delay: 150ms;
+  }
+  .chat-dot:nth-child(3) {
+    animation-delay: 300ms;
+  }
+}
+@keyframes chat-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.4;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+/* The message box's caret blinks by colour, so GSAP can still show and hide it with opacity */
+@media (prefers-reduced-motion: no-preference) {
+  .chat-caret {
+    animation: chat-caret 1s steps(1) infinite;
+  }
+}
+@keyframes chat-caret {
+  50% {
+    background-color: transparent;
+  }
+}
+
+/*
+ * Sample sheet notes (Checks.tsx, desktop). Hovering or focusing a card opens its margin note: the survey line shoots
+ * out from the card, then a lime scan bar (the hero's scan) sweeps across the margin and the text is revealed behind
+ * it. The note's body is a size container so the bar can travel exactly its width (100cqw). Leaving closes it quickly.
+ */
+.sample-sheet [data-check] .sample-card {
+  transition: border-color 250ms ease;
+}
+.sample-sheet [data-check]:is(:hover, :focus-visible) .sample-card {
+  border-color: var(--color-green-mid);
+}
+.sheet-note .note-body {
+  container-type: inline-size;
+}
+.sheet-note .note-line {
+  transform: scaleX(0);
+  transition: transform 120ms ease-in;
+}
+.sheet-note .note-dot {
+  scale: 0;
+  transition: scale 100ms ease-in;
+}
+.note-left .note-line {
+  transform-origin: right;
+}
+.note-right .note-line {
+  transform-origin: left;
+}
+.sheet-note .note-text {
+  transition: clip-path 140ms ease-in;
+}
+/* Hidden: clipped to nothing on the side nearest the card, so the reveal travels away from it */
+.note-left .note-text {
+  clip-path: inset(0 0 0 100%);
+}
+.note-right .note-text {
+  clip-path: inset(0 100% 0 0);
+}
+.sheet-note .note-scan {
+  position: absolute;
+  inset-block: -6px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--color-lime);
+  box-shadow: 0 0 12px 2px rgb(197 245 74 / 0.7);
+  opacity: 0;
+}
+.note-left .note-scan {
+  right: 0;
+}
+.note-right .note-scan {
+  left: 0;
+}
+/* Open: the hovered or focused card's note */
+[data-check]:is(:hover, :focus-visible) .sheet-note .note-line {
+  transform: scaleX(1);
+  transition: transform 260ms var(--ease-out-expo);
+}
+[data-check]:is(:hover, :focus-visible) .sheet-note .note-dot {
+  scale: 1;
+  transition: scale 300ms var(--ease-out-expo) 140ms;
+}
+[data-check]:is(:hover, :focus-visible) .sheet-note .note-text {
+  clip-path: inset(0);
+  transition: clip-path 520ms cubic-bezier(0.65, 0, 0.35, 1) 180ms;
+}
+[data-check]:is(:hover, :focus-visible) .note-left .note-scan {
+  animation: note-scan-left 520ms cubic-bezier(0.65, 0, 0.35, 1) 180ms both;
+}
+[data-check]:is(:hover, :focus-visible) .note-right .note-scan {
+  animation: note-scan-right 520ms cubic-bezier(0.65, 0, 0.35, 1) 180ms both;
+}
+@keyframes note-scan-left {
+  0% {
+    opacity: 1;
+    translate: 0;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: -100cqw;
+  }
+}
+@keyframes note-scan-right {
+  0% {
+    opacity: 1;
+    translate: 0;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 100cqw;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sample-sheet .sheet-note :is(.note-line, .note-dot, .note-text) {
+    transition: none !important;
+  }
+  .sample-sheet .sheet-note .note-scan {
+    animation: none !important;
+  }
+}

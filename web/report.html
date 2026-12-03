@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Check a plot · LandHorizon</title>
+    <meta name="description" content="Draw a plot in the Galați pilot area and read what satellite records show: flood history, height above the river and ground movement." />
+    <meta name="theme-color" content="#0d2e23" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="preconnect" href="https://api.fontshare.com" />
+    <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin />
+    <!-- The satellite tiles: connect while the map code is still loading (MapLibre fetches them with CORS) -->
+    <link rel="preconnect" href="https://ibasemaps-api.arcgis.com" crossorigin />
+    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=gambetta@400,500,600,401&f[]=general-sans@400,500,600&f[]=switzer@700&display=swap" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/report.tsx"></script>
+  </body>
+</html>

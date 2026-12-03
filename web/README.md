@@ -2,7 +2,7 @@
 
 Frontend UI/UX for LandHorizon: draw or select a land plot on a map, inspect satellite-measured flood history (Sentinel-1 / Copernicus GFM), terrain height above nearest drainage (HAND), and ground motion (EGMS), and print a PDF evidence report.
 
-**Where the code lives:** the website is built in [`EchipaTeams/demo-repository`](https://github.com/EchipaTeams/demo-repository) (private). This file records the frontend decisions for the backend team and the lead, and how the website talks to the API.
+**Where the code lives:** in this folder, copied from [`EchipaTeams/demo-repository`](https://github.com/EchipaTeams/demo-repository) (private, where the website is developed). This file records the frontend decisions for the backend team and the lead, and how the website talks to the API.
 
 ## Milestone 3 UI/UX Architecture Decisions
 
@@ -39,9 +39,8 @@ npx openapi-typescript http://127.0.0.1:8000/openapi.json -o src/api/schema.d.ts
 
 **Mock JSON**, from the root of this repo (no COGs needed), written into the website repo:
 ```bash
-uv run python -c "from api.main import MOCK; print(MOCK.model_dump_json(indent=2))" > ../demo-repository/src/api/mock.json
+uv run python -c "from api.main import MOCK; print(MOCK.model_dump_json(indent=2))" > web/src/api/mock.json
 ```
-(Adjust `../demo-repository` to wherever the website repo is cloned.)
 
 ## Running Locally
 
@@ -54,9 +53,11 @@ uv run fastapi dev api/main.py
 The API runs at `http://127.0.0.1:8000` (OpenAPI docs at `http://127.0.0.1:8000/docs`). `POST /evidence` answers **503** until `hand.tif`, `flood_gfm.tif` and `ground.tif` are in `data/processed/` (copy them from the team Drive). Until then the website shows that error, or a developer turns mock mode on by hand.
 
 ### 2. Start the Frontend Dev Server
-From the website repo (`EchipaTeams/demo-repository`):
+Needs Node 22 or newer. From this folder (`web/`):
 ```bash
 npm install
-npm run dev
+API_URL=http://127.0.0.1:8000 npm run dev
 ```
-The Vite dev server runs at `http://localhost:5173` and proxies `/evidence` requests to `http://127.0.0.1:8000`.
+The site runs at `http://localhost:5173` (landing page), `/report` (plot page) and `/login` (demo login). The dev server forwards `/evidence` to `API_URL`; without it, to the deployed API at `https://api.landhorizon.eu`.
+
+Optional settings go in `web/.env.local` (gitignored); `.env.example` lists them. `VITE_MOCK=1` runs with no API at all: the backend's sample answer, with a red MOCK label on every view and on the PDF.

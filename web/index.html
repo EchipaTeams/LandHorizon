@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LandHorizon: know the ground before you buy it</title>
+    <meta
+      name="description"
+      content="LandHorizon checks a plot of land in Romania against ten years of satellite records: flood history, ground movement, height above the nearest river, and how likely trouble is to come back."
+    />
+    <meta name="theme-color" content="#0d2e23" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="preconnect" href="https://api.fontshare.com" />
+    <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://api.fontshare.com/v2/css?f[]=gambetta@400,500,600,401&f[]=general-sans@400,500,600&f[]=switzer@700&display=swap"
+    />
+    <link rel="preload" as="image" href="/images/hero-fields.webp" fetchpriority="high" />
+  </head>
+  <body>
+    <!--
+      THESIS: Show one real plot, read from orbit, in the first viewport. Not a generic
+      "satellite AI" hero with floating stats; every number on screen belongs to the outlined plot.
+      OWN-WORLD: Forest #0d2e23 / deep #082019 / green-mid #186b54 fields, lime #c5f54a for the plot and
+      the primary action, river blue #3f7fb0 reserved for water, cream #f3efe5 paper. Gambetta serif display,
+      General Sans UI. Dotted survey callouts, elbowed, ending in a dot on the plot.
+      STORY: A buyer learns what LandHorizon checks (floods, sinking ground, height above river, future
+      likelihood), sees it on a real Romanian field, trusts the named Copernicus sources, and clicks Get report.
+      FIRST VIEWPORT: Inset rounded aerial photo (Romanian strip fields). Glass nav pill on top. Headline
+      left at display scale, Get report + sample link under it. One strip outlined in lime with a scan
+      sweep; two elbow callouts read its sample values; check chips along the bottom.
+      FORM: user-pinned (Aerocrop / Nexify / Area references). Seed 8981e4e6 rolls superseded by the brief.
+      FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+    -->
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
