@@ -1,0 +1,58 @@
+import { Logo } from '../components/Logo'
+import { ANSWERS, formatHa, periods, summary } from '../api/display'
+import type { Report } from '../lib/account'
+import { AnswerCard, AnswerVisual } from './Answers'
+import { longDate } from './ui'
+
+/** The PDF: one A4 page, shown only when printing (Felt's print layout: logo, map, legend, sources) */
+export function PrintSheet({ image, report }: { image: string; report: Report }) {
+  const { plot, data, place, mock } = report
+  const corners = plot.coordinates[0].slice(0, -1).map(([lon, lat]) => `${lat.toFixed(6)}, ${lon.toFixed(6)}`)
+  return (
+    <div className="hidden bg-white text-forest [print-color-adjust:exact] print:block">
+      <header className="flex items-center justify-between border-b border-forest/15 pb-3">
+        <Logo className="text-[0.95rem] text-forest" gap="gap-4" />
+        <p className="text-[0.75rem] text-ink-soft">Plot report · {longDate(report.at)}</p>
+      </header>
+      {mock && (
+        <p className="mt-3 rounded bg-[#b3261e] px-3 py-1.5 text-[0.8125rem] font-semibold text-white">
+          MOCK DATA: not a real answer. This report was made in developer mock mode.
+        </p>
+      )}
+      <div className="mt-4 grid grid-cols-[62mm_1fr] gap-5">
+        <figure className="break-inside-avoid">
+          {/* Square like the map snapshot, so the plot is never cropped */}
+          <img id="print-map" src={image} alt="Satellite image of the plot with its outline in lime" className="aspect-square w-full rounded-md object-cover" />
+          <figcaption className="mt-1 text-[0.625rem] text-ink-mute">
+            Plot outline in lime. Imagery: Esri, Maxar, Earthstar Geographics (Powered by Esri).
+          </figcaption>
+        </figure>
+        <div>
+          <h1 className="text-[1.75rem] leading-tight">Plot report</h1>
+          <p className="mt-1 text-[0.875rem] text-ink-soft">
+            A plot of <span className="tabular font-medium text-forest">{formatHa(data.plot.area_ha)}</span> {place ? `near ${place}` : 'in the Galați pilot area'}.
+          </p>
+          <p className="mt-4 text-[0.9375rem] leading-relaxed">{summary(data)}</p>
+          <p className="mt-2 text-[0.75rem] font-medium text-green-mid">{periods(data)}</p>
+          <p className="mt-4 text-[0.625rem] leading-relaxed text-ink-soft">
+            <span className="font-medium text-forest">Plot corners (lat, lon, WGS84):</span>
+            <br />
+            {/* Circles and freehand shapes have dozens of corners: list a few, so the report stays one page */}
+            {corners.slice(0, 8).map((c) => <span key={c} className="tabular block">{c}</span>)}
+            {corners.length > 8 && <span className="block">and {corners.length - 8} more</span>}
+          </p>
+        </div>
+      </div>
+      <div className="mt-3 grid grid-cols-[1.5fr_1fr_1fr] gap-2.5 text-[0.75rem] [&_article]:!p-3 [&_article]:!shadow-none [&_article]:border [&_article]:border-forest/15 [&_h2]:!text-[0.8125rem] [&_li]:!text-[0.6875rem] [&_p.font-display]:!text-[1.125rem]">
+        {ANSWERS.map(({ id, title, of }) => (
+          <AnswerCard key={id} title={title} a={of(data)} visual={<AnswerVisual id={id} d={data} />} />
+        ))}
+      </div>
+      <footer className="mt-3 border-t border-forest/15 pt-2 text-[0.625rem] leading-relaxed text-ink-mute">
+        LandHorizon is a screening tool, not a geotechnical study or land survey. Unknown means the satellites could not
+        measure it here, never that the plot is safe. Contains modified Copernicus Sentinel data and modified Copernicus
+        Emergency Management Service information (GFM).
+      </footer>
+    </div>
+  )
+}

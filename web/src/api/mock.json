@@ -1,0 +1,50 @@
+{
+  "plot": {
+    "area_ha": 0.8,
+    "n_pixels": 80
+  },
+  "flood": {
+    "status": "measured",
+    "observed_fraction": 1.0,
+    "flood_dates": [
+      "2024-09-15"
+    ],
+    "n_passes": 212,
+    "flooded_fraction": 0.42,
+    "cropland_share": [
+      0.6
+    ],
+    "algorithm_version": "0.1",
+    "period_start": "2024-01-01",
+    "period_end": "2024-12-31"
+  },
+  "ground": {
+    "status": "unknown",
+    "velocity_mm_yr": null,
+    "n_cells": 0,
+    "release": "2019-2023"
+  },
+  "terrain": {
+    "status": "measured",
+    "hand_m": 1.7
+  },
+  "overall": {
+    "status": "flagged",
+    "reasons": [
+      "water seen on the plot on 1 date, 15 September 2024",
+      "the plot lies only 1.7 m above the nearest drainage"
+    ],
+    "flood": {
+      "status": "flagged",
+      "reasons": [
+        "water seen on the plot on 1 date, 15 September 2024"
+      ]
+    },
+    "terrain": {
+      "status": "flagged",
+      "reasons": [
+        "the plot lies only 1.7 m above the nearest drainage"
+      ]
+    }
+  }
+}
