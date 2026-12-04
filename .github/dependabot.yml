@@ -1,0 +1,14 @@
+# Weekly pull requests for outdated or vulnerable dependencies. The website's npm packages are watched in its own
+# repo (EchipaTeams/demo-repository): web/ here is a copy (web/README.md).
+version: 2
+updates:
+  - package-ecosystem: uv          # pyproject.toml + uv.lock
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+  - package-ecosystem: docker      # base images in Dockerfile and proxy.Dockerfile
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
