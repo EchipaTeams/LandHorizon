@@ -58,7 +58,7 @@ function FloodVisual() {
       </div>
       <p className="mt-4 flex items-center gap-2 text-[0.8125rem] text-ink-mute">
         <span className="size-2.5 rounded-[1px] bg-water-deep" aria-hidden="true" /> Standing water detected
-        <span className="ml-3 size-2.5 rounded-[1px] bg-cream-soft" aria-hidden="true" /> Dry
+        <span className="ml-3 size-2.5 rounded-[1px] bg-cream-soft" aria-hidden="true" /> No flood date
       </p>
     </Card>
   )

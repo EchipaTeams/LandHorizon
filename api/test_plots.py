@@ -20,6 +20,7 @@ Each plot's `expect` says what the answer should be:
   probe               no expectation: there to look at (edge of the visible area, wetland, water's edge)
 """
 import json
+import math
 from datetime import date
 from pathlib import Path
 
@@ -116,6 +117,32 @@ def test_unseen_plot_is_unknown(plot):
 @pytest.mark.parametrize("plot", by_name("spring_false_alarm"))
 def test_no_flood_date_in_the_spring_no_flood_window(plot):
     assert not dates_in(evidence(plot)["flood"], SPRING)
+
+
+def square_ha(lat, lon, ha=78):
+    """A square of ha hectares centred on lat, lon (about 883 m a side for 78 ha)."""
+    side = math.sqrt(ha * 10_000)
+    dlat, dlon = side / 111_320, side / (111_320 * math.cos(math.radians(lat)))
+    return {"geometry": {"type": "Polygon", "coordinates": [[[lon + a * dlon / 2, lat + b * dlat / 2]
+                                                              for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))]]}}
+
+
+def test_permanent_water_on_real_plots():
+    lake = evidence(square_ha(45.500, 28.080))["flood"]  # Lake Brates
+    assert (lake["status"], lake["flood_dates"], lake["flooded_fraction"]) == ("unknown", [], None)
+    assert lake["water_fraction"] > 0.95
+    field = evidence(square_ha(45.445, 28.170))["flood"]  # farmland, floods
+    assert field["status"] == "measured" and field["flood_dates"] and field["water_fraction"] == 0.0
+    if STARTS_BEFORE_2024:  # the 2015 - 2025 file; a 2024-only build has fewer dates
+        assert len(field["flood_dates"]) == 3 and field["flooded_fraction"] == pytest.approx(0.41, abs=0.03)
+    bank = evidence(square_ha(45.440, 28.100))["flood"]  # Danube bank, ~70 % river
+    assert bank["water_fraction"] == pytest.approx(0.7, abs=0.05) and bank["status"] == "unknown"
+
+
+def test_water_seen_flooded_keeps_its_flag():
+    pond = evidence(square_ha(45.37497, 27.67108, ha=2.25))["flood"]  # class 80 pixels GFM saw flooded
+    if STARTS_BEFORE_2024:
+        assert pond["flood_dates"] == ["2023-05-07"]
 
 
 def table():
