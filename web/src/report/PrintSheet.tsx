@@ -33,8 +33,8 @@ export function PrintSheet({ image, report }: { image: string; report: Report })
             A plot of <span className="tabular font-medium text-forest">{formatHa(data.plot.area_ha)}</span> {place ? `near ${place}` : 'in the Galați pilot area'}.
           </p>
           <p className="mt-4 text-[0.9375rem] leading-relaxed">{summary(data)}</p>
-          <OverallVerdict d={data} className="mt-3 !text-[0.75rem]" />
           <p className="mt-2 text-[0.75rem] font-medium text-green-mid">{periods(data)}</p>
+          <OverallVerdict d={data} className="mt-3 !text-[0.75rem]" />
           <p className="mt-4 text-[0.625rem] leading-relaxed text-ink-soft">
             <span className="font-medium text-forest">Plot corners (lat, lon, WGS84):</span>
             <br />

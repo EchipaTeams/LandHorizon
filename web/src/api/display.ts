@@ -22,8 +22,8 @@ const pct = (x: number) => (x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}
 export const day = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
-/** Whole percent, rounded down: 0.499 must not read as 50% where a threshold is 50% */
-const pctDown = (x: number) => `${Math.floor(x * 100)}%`
+/** One decimal like the API's reasons (.1%): 0.499 reads 49.9%, never 50% where a threshold is 50% */
+const pctOne = (x: number) => `${(Math.round(x * 1000) / 10).toFixed(1)}%`
 const upper = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 /** The API's overall verdict (older saved reports have none) */
@@ -32,33 +32,33 @@ export const verdict = (e: Evidence) => e.overall as Evidence['overall'] | undef
 export const VERDICT_LABEL = { flagged: 'Flagged', not_flagged: 'Not flagged', incomplete: 'Incomplete' } as const
 
 const waterLine = (f: Evidence['flood']) =>
-  (f.water_fraction ?? 0) > 0 ? `${pct(f.water_fraction)} of this plot is a river or lake; flood maps leave permanent water out.` : null
+  (f.water_fraction ?? 0) > 0 ? `${pctOne(f.water_fraction)} of this plot is a river or lake; flood maps leave permanent water out.` : null
+
+/** flooded_fraction is a share of the pixels the radar could judge (permanent water is left out), not of the whole plot */
+const ofPlot = (f: Evidence['flood']) => ((f.water_fraction ?? 0) > 0 || f.observed_fraction < 1 ? 'of the part of the plot the radar could judge' : 'of the plot')
 
 export function flood(e: Evidence): Answer {
   const f = e.flood
   const source = `Flood maps from Sentinel-1 radar (Copernicus GFM), ${day(f.period_start)} to ${day(f.period_end)}`
   const water = waterLine(f)
   if (f.status === 'unknown' || f.flooded_fraction == null) {
-    // Permanent water is left out of what the radar can judge: over half of the plot can make the rest too small
-    const why =
-      (f.water_fraction ?? 0) >= 0.5
-        ? `${pct(f.water_fraction)} of this plot is a river or lake, which flood maps leave out. The radar could see only ${pctDown(f.observed_fraction)} of the plot as land. We need at least half to answer.`
-        : `The radar could see only ${pctDown(f.observed_fraction)} of the plot. We need at least half to answer.`
-    const lines = [why]
-    if (e.terrain.hand_m != null && verdict(e)?.terrain.status === 'not_flagged')
+    const lines = [`The radar could judge only ${pctOne(f.observed_fraction)} of this plot, so its flood history is unknown. We need at least half to answer.`]
+    if (water) lines.push(water)
+    else if (e.terrain.hand_m != null && verdict(e)?.terrain.status === 'not_flagged')
       lines.push(`The plot sits ${e.terrain.hand_m} m above the nearest stream. Flood maps leave out high ground, which is a common reason.`)
     return { status: 'unknown', value: 'Unknown', lines, source }
   }
   const seen = `${f.n_passes} radar passes over each spot, ${pct(f.observed_fraction)} of the plot seen.`
+  const share = ofPlot(f)
   if (f.flood_dates.length === 0) {
     const none = f.flooded_fraction === 0
     return {
       status: 'measured',
-      value: none ? 'No water seen' : `Water on ${pct(f.flooded_fraction)} of the plot at least once`,
+      value: none ? 'No water seen' : `Water on ${pct(f.flooded_fraction)} ${share} at least once`,
       lines: [
         none
           ? 'Sentinel-1 did not see water on this plot in this period. That is not proof it never floods.'
-          : `Water on ${pct(f.flooded_fraction)} of the plot at least once, but never on 5% or more in one pass. That is not proof it never floods.`,
+          : `Seen only in small patches, never on 5% or more ${share} in one pass. That is not proof it never floods.`,
         seen,
         ...(water ? [water] : []),
       ],
@@ -73,7 +73,7 @@ export function flood(e: Evidence): Answer {
     years.length > 1
       ? `Seen under water at least once ${period(f)}: in ${wetYears} of ${years.length} years, last on ${day([...f.flood_dates].sort().at(-1)!)}.`
       : `Seen under water at least once ${period(f)}: on ${f.flood_dates.map(day).join(', ')}.`
-  return { status: 'measured', value: `Water seen on ${pct(f.flooded_fraction)} of the plot`, lines: [first, seen, ...(water ? [water] : []), FARMLAND_CAVEAT], source }
+  return { status: 'measured', value: `Water seen on ${pct(f.flooded_fraction)} ${share}`, lines: [first, seen, ...(water ? [water] : []), FARMLAND_CAVEAT], source }
 }
 
 /** "in 2024" or "between 2015 and 2025" */
@@ -91,7 +91,7 @@ export function meaning(e: Evidence): string[] {
       : f.flood_dates.length
         ? 'Radar saw standing water on part of this plot. Ask the seller and the neighbours when and how often it floods.'
         : f.flooded_fraction > 0
-        ? `Radar saw a little water here ${period(f)}, never on 5% or more of the plot in one pass. It only sees the days a satellite passed, so ask locally about older floods.`
+        ? `Radar saw water on ${pct(f.flooded_fraction)} ${ofPlot(f)} at least once ${period(f)}, but never on 5% or more in one pass. It only sees the days a satellite passed, so ask locally about older floods.`
         : `Radar saw no water here ${period(f)}. It only sees the days a satellite passed, so ask locally about older floods.`,
     g.status === 'unknown' || g.velocity_mm_yr == null
       ? 'Ground movement could not be measured here. If you plan to build, a geotechnical study is the way to know.'
@@ -121,7 +121,7 @@ export function terrain(e: Evidence): Answer {
   const why = (verdict(e)?.terrain.reasons ?? []).map(upper).map((r) => `${r}.`)
   const source = 'Height above the nearest stream, from the Copernicus 30 m elevation model (HAND)'
   if (e.terrain.status === 'unknown' || e.terrain.hand_m == null)
-    return { status: 'unknown', value: 'Unknown', lines: ['There is no elevation data under most of the plot.', ...why], source }
+    return { status: 'unknown', value: 'Unknown', lines: why.length ? why : ['There is no elevation data under most of the plot.'], source }
   return {
     status: 'measured',
     value: `${e.terrain.hand_m} m`,
@@ -196,7 +196,7 @@ export const formatHa = (ha: number) => (ha < 10 ? `${ha.toFixed(2)} ha` : `${Ma
 /** The report's three answers, in the order every view shows them (cards, overview row, My reports, PDF, previews) */
 export const ANSWERS = [
   { id: 'flood', title: 'Flood history', short: 'Flood', preview: 'the dates radar saw water', of: flood },
-  { id: 'height', title: 'Height above the river', short: 'Height', preview: 'metres above the stream', of: terrain },
+  { id: 'height', title: 'Height above nearest stream', short: 'Height', preview: 'metres above the stream', of: terrain },
   { id: 'ground', title: 'Ground movement', short: 'Ground', preview: 'mm a year, or Unknown and why', of: ground },
 ] as const
 export type AnswerId = (typeof ANSWERS)[number]['id']
@@ -252,6 +252,11 @@ export function isPolygon(x: unknown): x is Polygon {
   )
 }
 
+const strings = (x: unknown) => Array.isArray(x) && x.every((r) => typeof r === 'string')
+const isVerdict = (x: unknown) => obj(x) && strings(x.reasons) && typeof x.status === 'string' && Object.hasOwn(VERDICT_LABEL, x.status)
+/** Old reports have no overall; a new one must hold what the report view reads */
+const isOverall = (o: unknown) => isVerdict(o) && isVerdict((o as Record<string, unknown>).flood) && isVerdict((o as Record<string, unknown>).terrain)
+
 export function isEvidence(x: unknown): x is Evidence {
   if (!obj(x) || !obj(x.plot) || !obj(x.flood) || !obj(x.ground) || !obj(x.terrain)) return false
   const { plot, flood: f, ground: g, terrain: t } = x
@@ -270,6 +275,8 @@ export function isEvidence(x: unknown): x is Evidence {
     num(g.n_cells) &&
     typeof g.release === 'string' &&
     status(t) &&
-    (t.hand_m === null || num(t.hand_m))
+    (t.hand_m === null || num(t.hand_m)) &&
+    (f.water_fraction === undefined || num(f.water_fraction)) &&
+    (x.overall === undefined || isOverall(x.overall))
   )
 }

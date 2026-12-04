@@ -69,7 +69,7 @@ export function OverallVerdict({ d, className = '' }: { d: Evidence; className?:
   if (!v) return null
   return (
     <div className={`${className} rounded-[4px] border border-forest/15 px-3 py-2.5 text-[0.875rem]`}>
-      <p className="font-medium text-forest">Overall: {VERDICT_LABEL[v.status]}</p>
+      <h2 className="font-sans text-[0.875rem] font-medium tracking-normal text-forest">Overall: {VERDICT_LABEL[v.status]}</h2>
       <ul className="mt-1 list-disc space-y-0.5 pl-5 text-ink-soft">
         {v.reasons.map((r) => <li key={r}>{upper(r)}.</li>)}
       </ul>
@@ -206,8 +206,8 @@ function FloodGrid({ rows }: { rows: ReturnType<typeof floodGrid> }) {
         ))}
       </div>
       <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] text-ink-mute print:mt-2 print:gap-x-3 print:text-[0.625rem]">
-        <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-[1px] bg-water-deep" aria-hidden="true" />Standing water detected</span>
-        <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-[1px] bg-cream-soft" aria-hidden="true" />No water detected</span>
+        <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-[1px] bg-water-deep" aria-hidden="true" />Flood date (water on 5% or more in one pass)</span>
+        <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-[1px] bg-cream-soft" aria-hidden="true" />No flood date</span>
         {outside && <span className="inline-flex items-center gap-2"><span className={`size-2.5 rounded-[1px] ${hatch}`} aria-hidden="true" />No data</span>}
       </p>
       {/* Paper has no hover: the exact dates, year by year */}
