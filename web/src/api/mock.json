@@ -6,6 +6,7 @@
   "flood": {
     "status": "measured",
     "observed_fraction": 1.0,
+    "water_fraction": 0.0,
     "flood_dates": [
       "2024-09-15"
     ],

@@ -60,6 +60,7 @@ class Plot(BaseModel):
 class Flood(BaseModel):
     status: Status                   # unknown when observed_fraction is under MIN_OBSERVED_FRACTION
     observed_fraction: float         # share of the plot's pixels that at least one pass could see (0 to 1)
+    water_fraction: float            # share of the plot's pixels that are permanent water (ESA WorldCover 80); never counted as seen for flood
     flood_dates: list[date]          # days a satellite pass saw water on the plot (see FLOOD_DATE_MIN_SHARE)
     n_passes: int                    # typical number of passes that observed each observed pixel of the plot
     flooded_fraction: float | None   # share of the observed plot ever seen flooded; None when unknown
@@ -162,7 +163,7 @@ def flood(polygon: Polygon) -> Flood:
     # Rounded before the MIN_OBSERVED_FRACTION test, so the reported share and the status always agree.
     observed = round(float(seen.sum() / max(inside.sum(), 1)), 3)
     # How much data sits behind the answer is reported either way, so "unknown" can say why.
-    behind = dict(observed_fraction=observed,
+    behind = dict(observed_fraction=observed, water_fraction=0.0,
                   n_passes=int(np.median(n_passes.filled(0)[seen])) if seen.any() else 0,
                   algorithm_version="gfm-ensemble", **period)
     # Read first, so a missing layer is a 503 whatever the plot (a broken server, not missing data).
@@ -272,7 +273,7 @@ def judge(f: Flood, t: Terrain) -> Overall:
     return Overall(status=status, reasons=reasons, flood=verdicts[0], terrain=verdicts[1])
 
 
-_flood = Flood(status="measured", observed_fraction=1.0, flood_dates=[date(2024, 9, 15)], n_passes=212,
+_flood = Flood(status="measured", observed_fraction=1.0, water_fraction=0.0, flood_dates=[date(2024, 9, 15)], n_passes=212,
                flooded_fraction=0.42, cropland_share=[0.6], algorithm_version="0.1",
                period_start=date(2024, 1, 1), period_end=date(2024, 12, 31))
 _terrain = Terrain(status="measured", hand_m=1.7)

@@ -92,7 +92,7 @@ def test_plot_across_the_edge_is_refused(layers):
 
 def test_flood(layers, monkeypatch):
     measured = client.post("/evidence", json=LEFT).json()["flood"]
-    assert measured == {"status": "measured", "observed_fraction": 1.0, "flood_dates": ["2024-09-14"], "n_passes": 3,
+    assert measured == {"status": "measured", "observed_fraction": 1.0, "water_fraction": 0.0, "flood_dates": ["2024-09-14"], "n_passes": 3,
                         "flooded_fraction": 1.0, "cropland_share": [1.0],
                         "algorithm_version": "gfm-ensemble", "period_start": "2024-01-01", "period_end": "2024-12-31"}  # end reported inclusive
 
@@ -106,7 +106,7 @@ def test_flood(layers, monkeypatch):
 
     # The unknown rule: a plot no pass could see is "unknown" with no fraction, never "0 % flooded".
     unseen = client.post("/evidence", json=RIGHT).json()["flood"]
-    assert unseen == {"status": "unknown", "observed_fraction": 0.0, "flood_dates": [], "n_passes": 0,
+    assert unseen == {"status": "unknown", "observed_fraction": 0.0, "water_fraction": 0.0, "flood_dates": [], "n_passes": 0,
                       "flooded_fraction": None, "cropland_share": [], "algorithm_version": "gfm-ensemble",
                       "period_start": "2024-01-01", "period_end": "2024-12-31"}  # the period is known even here
 
@@ -114,7 +114,7 @@ def test_flood(layers, monkeypatch):
     mostly = client.post("/evidence", json=square(28.0032, 45.4012, d=0.0026)).json()["flood"]  # 2 of 3 columns seen
     assert (mostly["status"], mostly["observed_fraction"], mostly["flooded_fraction"]) == ("measured", 0.667, 1.0)
     barely = client.post("/evidence", json=square(28.0042, 45.4012, d=0.0026)).json()["flood"]  # 1 of 3 columns seen
-    assert barely == {"status": "unknown", "observed_fraction": 0.333, "flood_dates": [], "n_passes": 3,
+    assert barely == {"status": "unknown", "observed_fraction": 0.333, "water_fraction": 0.0, "flood_dates": [], "n_passes": 3,
                       "flooded_fraction": None, "cropland_share": [], "algorithm_version": "gfm-ensemble",  # still unknown
                       "period_start": "2024-01-01", "period_end": "2024-12-31"}
 
@@ -260,7 +260,7 @@ def test_overall(layers):
 
 
 def test_judge():
-    flood = dict(observed_fraction=1.0, n_passes=212, flooded_fraction=0.0, cropland_share=[], algorithm_version="x",
+    flood = dict(observed_fraction=1.0, water_fraction=0.0, n_passes=212, flooded_fraction=0.0, cropland_share=[], algorithm_version="x",
                  period_start=date(2024, 1, 1), period_end=date(2024, 12, 31))
     dry = main.Flood(status="measured", flood_dates=[], **flood)
     wet = main.Flood(status="measured", flood_dates=[date(2024, 9, 14), date(2024, 9, 21)], **flood)
