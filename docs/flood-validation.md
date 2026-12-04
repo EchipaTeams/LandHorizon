@@ -454,3 +454,45 @@ Hectares flagged, seen pixels only (one scene per day):
 - **Consequence:** no per-algorithm rule, no held-out run; the spring false alarm stays unfixed and is shown as a caveat (decision 3, `cropland_share`).
 - **Part 2 (catalogue only):** 261 of 262 spring scenes in 2018–2023 carry all three algorithms, so missing members wouldn't have blocked a held-out run.
 - **Checks:** every layer decoded as 0/1 only. The output stayed in `checks/per_algorithm/run/`, not pushed.
+
+## Clear Sentinel-2 images near the flood dates (F7), 4 Dec 2026
+`checks/s2_clear/s2_clear.py`, on the 10-year `flood_gfm.tif` (946 passes with flood on 894 days, 12 Jan 2015 – 13 Apr 2025). For each pass, is there a Sentinel-2 L2A product over the AOI within ±1, ±3 or ±5 days with cloud cover ≤ 20 %? Copernicus Data Space catalogue, metadata only, no pixels read. The catalogue answer stayed in `checks/s2_clear/run/`, not pushed.
+
+- **One tile covers the whole AOI** (MGRS 35TNL), 1,308 L2A products, the first on 16 Jul 2015. The archive is reprocessed back to 2015 (baseline N0500); L1C has the same counts, so L2A loses nothing.
+- **The cloud cover is the tile's** (110 km), not the plot's: a "clear" day can still be cloudy over a given plot. These shares are an **upper bound** for F8. The 20 % is a counting choice, not F8's rule.
+
+| Passes | n | ±1 day | ±3 days | ±5 days |
+|---|---|---|---|---|
+| 2015 | 47 | 6 % | 6 % | 15 % |
+| 2016 | 77 | 13 % | 36 % | 48 % |
+| 2017 – 2025, per year | 25 – 132 | 32 – 45 % | 56 – 66 % | 72 – 81 % |
+| **All** | **946** | **36 %** | **58 %** | **71 %** |
+| Jan – May 2015 | 31 | 0 % | 0 % | 0 % |
+| Jan – May 2016 | 31 | 13 % | 23 % | 35 % |
+| Jan – May 2017 – 2025, per year | 25 – 98 | 24 – 41 % | 50 – 65 % | 62 – 83 % |
+| **Jan – May, all** | **513** | **29 %** | **52 %** | **65 %** |
+
+Cloud limit changes it a lot: all passes ±3 days 45 % at ≤ 10 %, 58 % at ≤ 20 %, 73 % at ≤ 50 %; Jan – May 38 / 52 / 67 %.
+
+- **Result: not "very few", so F8 isn't dropped.** About half the spring passes have a clear tile within ±3 days, two thirds within ±5. Before 2017 there are few (Sentinel-2A only, 2B from 2017; nothing before Jul 2015): the check can't help the 2015 – 2016 dates.
+- **The gap is the trade-off for F8:** ±1 day covers 29 % of the spring passes, ±3 days 52 %. A longer gap labels more dates but lets a real flood drain before the image, so a dry image says less.
+- **The 12 `floodplain-dry` dates** (F8's first test), nearest clear image within ±5 days:
+
+| Plot | Date | Nearest clear image |
+|---|---|---|
+| floodplain-dry-1 | 2020-05-14 | none |
+| floodplain-dry-1 | 2022-03-17 | +4 d (7.4 %) |
+| floodplain-dry-2 | 2021-05-05 | +5 d (0.0 %) |
+| floodplain-dry-2 | 2021-05-09 | +1 d (0.0 %) |
+| floodplain-dry-2 | 2021-05-16 | none |
+| floodplain-dry-3 | 2020-02-26 | +1 d (14.8 %) |
+| floodplain-dry-3 | 2021-03-30 | −4 d (6.6 %) |
+| floodplain-dry-3 | 2021-04-11 | −1 d (1.2 %) |
+| floodplain-dry-3 | 2022-04-10 | −5 d (1.5 %) |
+| floodplain-dry-3 | 2022-04-22 | none |
+| floodplain-dry-3 | 2023-01-19 | none |
+| floodplain-dry-3 | 2023-03-08 | none |
+
+  7 of 12 have one within ±5 days, 4 within ±3, 3 within ±1. The images aren't looked at yet: that is F8, after the rule is agreed.
+- **Found on the way: a stale `flood_gfm.tif.aux.xml` renames bands.** GDAL writes this sidecar when a tool computes statistics (QGIS, `gdalinfo -stats`). One left from the 2024 file, next to the 10-year file, overrode the first 90 band names: 88 passes of 2015 – 2016 read as 2024 dates, in the API too, with no error. Whoever swaps `flood_gfm.tif` (laptops, the VM) should delete the `.aux.xml` next to it. The script refuses duplicate band names.
+- **Also on the way:** one catalogue request for the whole period lost every product before Aug 2016 in paging and then timed out; the script asks one year at a time.
