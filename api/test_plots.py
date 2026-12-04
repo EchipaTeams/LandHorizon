@@ -1,4 +1,4 @@
-"""The 20 test plots of milestone 3 (data/sample/plots.geojson) against the real layers.
+"""The 28 test plots of milestone 3 (data/sample/plots.geojson) against the real layers.
 
 Skipped unless data/processed/ holds hand.tif, ground.tif, worldcover.tif and a flood_gfm.tif that covers all of 2024
 (pipeline/hand.py, pipeline/ground.py, pipeline/worldcover.py, then pipeline/flood_gfm.py 2015-01-01 2025-05-01,
@@ -15,6 +15,8 @@ Each plot's `expect` says what the answer should be:
   unknown             GFM can't see it, so "unknown", never "not flooded"
   spring_false_alarm  known problem: GFM flags tilled fields on 30 Apr / 1 May 2024 (docs/flood-validation.md).
                       Marked as an expected failure; it starts passing when the false alarm is fixed.
+  measured_flood      measured, with at least one flood date
+  permanent_water     lake or river: provisional, no check until the water mask lands (step 2 relabels it)
   probe               no expectation: there to look at (edge of the visible area, wetland, water's edge)
 """
 import json
@@ -96,6 +98,14 @@ def test_sept_2024_flood_is_found(plot):
 def test_dry_plot_has_no_flood_date(plot):
     flood = evidence(plot)["flood"]
     assert flood["status"] == "measured" and flood["flood_dates"] == []
+
+
+@pytest.mark.parametrize("plot", by_name("measured_flood"))
+def test_measured_flood_has_dates(plot):
+    flood = evidence(plot)["flood"]
+    assert flood["status"] == "measured" and flood["flood_dates"]
+
+
 
 
 @pytest.mark.parametrize("plot", by_name("unknown"))
