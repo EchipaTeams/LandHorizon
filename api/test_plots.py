@@ -123,8 +123,8 @@ def test_no_flood_date_in_the_spring_no_flood_window(plot):
     assert not dates_in(evidence(plot)["flood"], SPRING)
 
 
-def square_ha(lat, lon, ha=78):
-    """A square of ha hectares centred on lat, lon (about 883 m a side for 78 ha)."""
+def square_ha(lat, lon, ha):
+    """A square of ha hectares centred on lat, lon."""
     side = math.sqrt(ha * 10_000)
     dlat, dlon = side / 111_320, side / (111_320 * math.cos(math.radians(lat)))
     return {"geometry": {"type": "Polygon", "coordinates": [[[lon + a * dlon / 2, lat + b * dlat / 2]
@@ -132,16 +132,17 @@ def square_ha(lat, lon, ha=78):
 
 
 def test_farmland_next_to_water_is_measured():
-    field = evidence(square_ha(45.445, 28.170))["flood"]  # farmland, floods
+    """flood-bank-galati-1 (Danube bank farmland): no permanent water inside, and its 10-year answer pinned."""
+    field = evidence(next(p for p in PLOTS if p["properties"]["name"] == "flood-bank-galati-1"))["flood"]
     assert field["status"] == "measured" and field["flood_dates"] and field["water_fraction"] == 0.0
     if STARTS_BEFORE_2024:  # the 2015 - 2025 file; a 2024-only build has fewer dates
         assert len(field["flood_dates"]) == 3 and field["flooded_fraction"] == pytest.approx(0.41, abs=0.03)
 
 
+@pytest.mark.skipif(not STARTS_BEFORE_2024, reason="2024-only flood file: the pond's flood date is in 2023")
 def test_water_seen_flooded_keeps_its_flag():
     pond = evidence(square_ha(45.37497, 27.67108, ha=2.25))["flood"]  # class 80 pixels GFM saw flooded
-    if STARTS_BEFORE_2024:
-        assert pond["flood_dates"] == ["2023-05-07"]
+    assert pond["flood_dates"] == ["2023-05-07"]
 
 
 def table():

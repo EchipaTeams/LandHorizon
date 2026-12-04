@@ -24,7 +24,7 @@ export const day = (iso: string) =>
 
 /** One decimal like the API's reasons (.1%): 0.499 reads 49.9%, never 50% where a threshold is 50% */
 const pctOne = (x: number) => `${(Math.round(x * 1000) / 10).toFixed(1)}%`
-const upper = (s: string) => s[0].toUpperCase() + s.slice(1)
+export const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** The API's overall verdict (older saved reports have none) */
 export const verdict = (e: Evidence) => e.overall as Evidence['overall'] | undefined
@@ -43,8 +43,9 @@ export function flood(e: Evidence): Answer {
   const water = waterLine(f)
   if (f.status === 'unknown' || f.flooded_fraction == null) {
     const lines = [`The radar could judge only ${pctOne(f.observed_fraction)} of this plot, so its flood history is unknown. We need at least half to answer.`]
+    // Both can hold: a high plot with a pond. A lake sits low, so its terrain is flagged and high ground isn't named.
     if (water) lines.push(water)
-    else if (e.terrain.hand_m != null && verdict(e)?.terrain.status === 'not_flagged')
+    if (e.terrain.hand_m != null && verdict(e)?.terrain.status === 'not_flagged')
       lines.push(`The plot sits ${e.terrain.hand_m} m above the nearest stream. Flood maps leave out high ground, which is a common reason.`)
     return { status: 'unknown', value: 'Unknown', lines, source }
   }

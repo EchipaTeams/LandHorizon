@@ -1,6 +1,6 @@
 import { Fragment, type CSSProperties, type ReactNode } from 'react'
 import { ArrowDown, Waves } from '@phosphor-icons/react'
-import { ANSWERS, day, floodGrid, formatHa, meaning, periods, summary, verdict, VERDICT_LABEL, type Answer, type AnswerId, type Evidence } from '../api/display'
+import { ANSWERS, day, floodGrid, formatHa, meaning, periods, summary, upper, verdict, VERDICT_LABEL, type Answer, type AnswerId, type Evidence } from '../api/display'
 import type { Report } from '../lib/account'
 import { GroundChart, HeightChart } from './Charts'
 import { at, card, outlineBtn, longDate } from './ui'
@@ -76,7 +76,6 @@ export function OverallVerdict({ d, className = '' }: { d: Evidence; className?:
     </div>
   )
 }
-const upper = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 export function AnswerCard({ id, title, a, delay, visual }: { id?: string; title: string; a: Answer; delay?: number; visual?: ReactNode }) {
   const unknown = a.status === 'unknown'

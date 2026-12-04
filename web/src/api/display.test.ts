@@ -44,13 +44,19 @@ test('flood: unknown shows one decimal and the high-ground line only when terrai
   assert.equal(flood(ev(f, 1, { status: 'flagged', reasons: [] })).lines.length, 1)
 })
 
-test('flood: unknown with some water names the water, never blames high ground', () => {
-  const a = flood(ev({ status: 'unknown', flooded_fraction: null, observed_fraction: 0.4, water_fraction: 0.3 }))
+test('flood: unknown with some water names the water; high ground only where the terrain says the plot is high', () => {
+  const low = { status: 'flagged' as const, reasons: [] }
+  const f = { status: 'unknown' as const, flooded_fraction: null, observed_fraction: 0.4, water_fraction: 0.3 }
+  const a = flood(ev(f, 0.5, low))
   assert.match(a.lines[0], /only 40\.0% of this plot/)
   assert.equal(a.lines[1], '30.0% of this plot is a river or lake; flood maps leave permanent water out.')
   assert.ok(!a.lines.join(' ').includes('high ground'))
-  const all = flood(ev({ status: 'unknown', flooded_fraction: null, observed_fraction: 0, water_fraction: 1 }))
+  const all = flood(ev({ ...f, observed_fraction: 0, water_fraction: 1 }, 0, low))
   assert.match(all.lines[1], /^100\.0% of this plot is a river or lake/)
+  // A high plot with a small pond: the pond doesn't hide the main reason
+  const pond = flood(ev({ ...f, water_fraction: 0.02 }))
+  assert.match(pond.lines[1], /^2\.0% of this plot is a river or lake/)
+  assert.match(pond.lines[2], /Flood maps leave out high ground/)
 })
 
 test('flood: a water line shows when water_fraction > 0, and flooded shares are of the judged part', () => {
