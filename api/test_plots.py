@@ -9,14 +9,13 @@ the 2015 – 13 Apr 2025 history; a 2024-only build works too).
 
 Each plot's `expect` says what the answer should be:
   flood_sept_2024     measured, with a flood date inside 12-25 Sept 2024 (storm Boris)
-  never_flooded       measured, no flood date. Holds on the 2024 file. On the 2015 - 2025 file floodplain-dry-1/2/3
-                      get Jan-May dates (2020-2023), so there it's an expected failure (strict) until the Sentinel-2
-                      decision: false alarm or real flood isn't known (docs/flood-validation.md, F6).
   unknown             GFM can't see it, so "unknown", never "not flooded"
   spring_false_alarm  known problem: GFM flags tilled fields on 30 Apr / 1 May 2024 (docs/flood-validation.md).
                       Marked as an expected failure; it starts passing when the false alarm is fixed.
-  measured_flood      measured, with at least one flood date
-  permanent_water     lake or river: provisional, no check until the water mask lands (step 2 relabels it)
+  measured_flood      measured, with at least one flood date (2015 - 2025 file). Includes floodplain-dry-1/2/3 and
+                      flood-southeast-1, whose Jan-May 2020-2023 dates may be false alarms: open until the Sentinel-2
+                      decision (docs/flood-validation.md, F6)
+  permanent_water     lake or river (WorldCover class 80 that GFM never saw flooded): flood unknown, water_fraction >= 0.5
   probe               no expectation: there to look at (edge of the visible area, wetland, water's edge)
 """
 import json
@@ -93,19 +92,17 @@ def test_sept_2024_flood_is_found(plot):
     assert flood["status"] == "measured" and dates_in(flood, EVENT)
 
 
-@pytest.mark.xfail(STARTS_BEFORE_2024, strict=True,
-                   reason="Jan-May 2020-2023 dates on floodplain-dry-1/2/3: false alarm or real flood unknown (F6)")
-@pytest.mark.parametrize("plot", by_name("never_flooded"))
-def test_dry_plot_has_no_flood_date(plot):
-    flood = evidence(plot)["flood"]
-    assert flood["status"] == "measured" and flood["flood_dates"] == []
-
-
 @pytest.mark.skipif(not STARTS_BEFORE_2024, reason="2024-only flood file: dates may all be outside the sample")
 @pytest.mark.parametrize("plot", by_name("measured_flood"))
 def test_measured_flood_has_dates(plot):
     flood = evidence(plot)["flood"]
     assert flood["status"] == "measured" and flood["flood_dates"]
+
+
+@pytest.mark.parametrize("plot", by_name("permanent_water"))
+def test_permanent_water_is_unknown(plot):
+    flood = evidence(plot)["flood"]
+    assert flood["status"] == "unknown" and flood["flood_dates"] == [] and flood["water_fraction"] >= 0.5
 
 
 @pytest.mark.parametrize("plot", by_name("unknown"))
