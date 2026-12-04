@@ -60,9 +60,9 @@ class Plot(BaseModel):
 
 class Flood(BaseModel):
     status: Status                   # unknown when observed_fraction is under MIN_OBSERVED_FRACTION
-    observed_fraction: float         # share of the plot's pixels that at least one pass could see (0 to 1)
-    water_fraction: float            # share of the plot's pixels that are permanent water (ESA WorldCover 80); never counted as seen for flood
-    flood_dates: list[date]          # days a satellite pass saw water on the plot (see FLOOD_DATE_MIN_SHARE)
+    observed_fraction: float         # share of the plot's pixels at least one pass could see, not counting permanent water never seen flooded (0 to 1)
+    water_fraction: float            # share of the plot's pixels that are permanent water (ESA WorldCover 80); can overlap observed_fraction (water seen flooded stays observed), so the two can sum to over 1
+    flood_dates: list[date]          # days a satellite pass saw water on the plot's observed pixels (see FLOOD_DATE_MIN_SHARE); flooded_fraction and cropland_share are over those pixels too
     n_passes: int                    # typical number of passes that observed each observed pixel of the plot
     flooded_fraction: float | None   # share of the observed plot ever seen flooded; None when unknown
     cropland_share: list[float | None]  # one per flood date: cropland share of that day's wet pixels; None = no data
@@ -163,9 +163,11 @@ def flood(polygon: Polygon) -> Flood:
     # Read first, so a missing layer is a 503 whatever the plot (a broken server, not missing data).
     cover = land_cover(polygon)
     water = inside & (cover == PERMANENT_WATER)
-    # Permanent water is neither "seen" nor "never flooded": the denominator stays every pixel of the plot, so a
-    # mostly-water plot falls under MIN_OBSERVED_FRACTION and is unknown.
-    seen = inside & (n_passes.filled(0) > 0) & ~water
+    # Permanent water that GFM never saw flooded is neither "seen" nor "never flooded": the denominator stays every
+    # pixel of the plot, so a mostly-water plot falls under MIN_OBSERVED_FRACTION and is unknown. Water pixels GFM
+    # did see flooded (fish ponds, seasonal lakes, shifted banks) stay seen, so the mask can only drop dry pixels:
+    # it never turns a flagged plot into a clear one.
+    seen = inside & (n_passes.filled(0) > 0) & ~(water & (n_flooded.filled(0) == 0))
     # Rounded before the MIN_OBSERVED_FRACTION test, so the reported share and the status always agree.
     observed = round(float(seen.sum() / max(inside.sum(), 1)), 3)
     # How much data sits behind the answer is reported either way, so "unknown" can say why.
@@ -240,13 +242,16 @@ def day(d: date) -> str:
     return f"{d.day} {d:%B %Y}"
 
 
+def lake(f: Flood) -> str:
+    return f"; {f.water_fraction:.1%} of the plot is a lake or river, where floods aren't measured" if f.water_fraction else ""
+
+
 def judge_flood(f: Flood) -> Verdict:
     """Flagged when any flood date was seen. cropland_share is a caveat for the website, never used to decide."""
     if f.status == "unknown":
         return Verdict(status="incomplete", reasons=[
-            f"satellites saw only {f.observed_fraction:.1%} of the plot (under {MIN_OBSERVED_FRACTION:.0%}), "
-            f"so its flood history is unknown"
-            + (f" ({f.water_fraction:.0%} of the plot is permanent water, which isn't judged)" if f.water_fraction else "")])
+            f"flood history could be judged on only {f.observed_fraction:.1%} of the plot (under {MIN_OBSERVED_FRACTION:.0%}), "
+            f"so it is unknown" + lake(f)])
     if f.flood_dates:
         n = len(f.flood_dates)
         return Verdict(status="flagged", reasons=[
@@ -255,7 +260,7 @@ def judge_flood(f: Flood) -> Verdict:
     # Not "no water seen": a few wet pixels under FLOOD_DATE_MIN_SHARE can still give flooded_fraction > 0.
     return Verdict(status="not_flagged", reasons=[
         f"no satellite pass saw water on {FLOOD_DATE_MIN_SHARE:.0%} or more of the plot, "
-        f"{day(f.period_start)} – {day(f.period_end)} ({f.n_passes} pass{'es' * (f.n_passes != 1)})"])
+        f"{day(f.period_start)} – {day(f.period_end)} ({f.n_passes} pass{'es' * (f.n_passes != 1)})" + lake(f)])
 
 
 def judge_terrain(t: Terrain) -> Verdict:

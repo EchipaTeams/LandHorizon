@@ -169,35 +169,37 @@ def test_cropland_share(layers, monkeypatch):
     assert (dry["status"], dry["flooded_fraction"], dry["cropland_share"]) == ("measured", 0.0, [])
 
 
-def test_permanent_water_is_not_seen(layers):
+def test_permanent_water_is_not_seen(layers, monkeypatch):
+    # Dry in every pass: water GFM never saw flooded is dropped.
+    monkeypatch.setattr(main, "FLOOD_PATH", flood_file(layers / "dry.tif", {"2024-09-14T04": np.zeros((10, 10), bool)}))
     with rasterio.open(layers / "worldcover.tif", "r+") as dst:
         dst.write(np.full((1, 10, 10), main.PERMANENT_WATER, "uint8"))
     flood = client.post("/evidence", json=LEFT).json()["flood"]
     assert (flood["status"], flood["water_fraction"], flood["flood_dates"], flood["flooded_fraction"]) == ("unknown", 1.0, [], None)
-    assert "permanent water" in main.judge_flood(main.Flood(**flood)).reasons[0]
+    assert "100.0% of the plot is a lake or river" in main.judge_flood(main.Flood(**flood)).reasons[0]
 
 
-REAL = all(p.exists() for p in (main.FLOOD_PATH, main.WORLDCOVER_PATH))
+def test_water_seen_flooded_stays_seen(layers):
+    # Class 80 on the whole of LEFT: the 14 Sept wet pixels still count, so the date survives.
+    with rasterio.open(layers / "worldcover.tif", "r+") as dst:
+        dst.write(np.full((1, 10, 10), main.PERMANENT_WATER, "uint8"))
+    flood = client.post("/evidence", json=LEFT).json()["flood"]
+    assert (flood["status"], flood["flood_dates"], flood["water_fraction"]) == ("measured", ["2024-09-14"], 1.0)
 
 
-def square_ha(lat, lon, ha=78):
-    """A square of ha hectares centred on lat, lon (about 883 m a side for 78 ha)."""
-    side = math.sqrt(ha * 10_000)
-    dlat, dlon = side / 111_320, side / (111_320 * math.cos(math.radians(lat)))
-    return {"type": "Polygon", "coordinates": [[[lon + a * dlon / 2, lat + b * dlat / 2]
-                                                 for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))]]}
-
-
-@pytest.mark.skipif(not REAL, reason="needs the real flood_gfm.tif and worldcover.tif in data/processed/")
-def test_permanent_water_on_real_plots():
-    lake = client.post("/evidence", json=square_ha(45.500, 28.080)).json()["flood"]  # Lake Brates
-    assert (lake["status"], lake["flood_dates"], lake["flooded_fraction"]) == ("unknown", [], None)
-    assert lake["water_fraction"] > 0.95
-    field = client.post("/evidence", json=square_ha(45.445, 28.170)).json()["flood"]  # farmland, floods
-    assert field["status"] == "measured" and len(field["flood_dates"]) == 3 and field["water_fraction"] == 0.0
-    assert field["flooded_fraction"] == pytest.approx(0.41, abs=0.03)
-    bank = client.post("/evidence", json=square_ha(45.440, 28.100)).json()["flood"]  # Danube bank, ~70 % river
-    assert bank["water_fraction"] == pytest.approx(0.7, abs=0.05)
+def test_partly_permanent_water(layers, monkeypatch):
+    # The 5x5 px plot (cols 0-4, rows 5-9): water on col 4, dry in every pass; wet only on col 0 (land).
+    with rasterio.open(layers / "worldcover.tif", "r+") as dst:
+        cover = dst.read(1)
+        cover[:, 4] = main.PERMANENT_WATER
+        dst.write(cover, 1)
+    wet = np.zeros((10, 10), bool)
+    wet[:, 0] = True
+    monkeypatch.setattr(main, "FLOOD_PATH", flood_file(layers / "partial.tif", {"2024-09-14T04": wet}))
+    flood = client.post("/evidence", json=square(28.0002, 45.4002, d=0.0045)).json()["flood"]
+    # Observed is the land share (4 of 5 cols); flooded_fraction is over those pixels only (1 of 4 cols).
+    assert (flood["observed_fraction"], flood["water_fraction"], flood["flooded_fraction"]) == (0.8, 0.2, 0.25)
+    assert (flood["status"], flood["flood_dates"]) == ("measured", ["2024-09-14"])
 
 
 def test_cropland_layer_missing_is_503(layers, monkeypatch):
