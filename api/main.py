@@ -24,6 +24,7 @@ FLOOD_PATH = Path(os.environ.get("FLOOD_PATH", PROCESSED / "flood_gfm.tif"))  # 
 GROUND_PATH = Path(os.environ.get("GROUND_PATH", PROCESSED / "ground.tif"))  # from pipeline/ground.py
 WORLDCOVER_PATH = Path(os.environ.get("WORLDCOVER_PATH", PROCESSED / "worldcover.tif"))  # from pipeline/worldcover.py
 CROPLAND = 40  # ESA WorldCover class code for cropland
+PERMANENT_WATER = 80  # WorldCover permanent water: masked out of the flood answer (GFM's own reference water isn't yet)
 # A pass counts as a flood date for the plot when it saw water on at least this share of the plot's
 # observed pixels. Needs review: it keeps one stray wet pixel from becoming a "flood".
 FLOOD_DATE_MIN_SHARE = 0.05
@@ -159,15 +160,18 @@ def flood(polygon: Polygon) -> Flood:
                   period_end=date.fromisoformat(tags["period_end"]) - timedelta(days=1))
     n_flooded, n_passes = data[0], data[1]
     inside = ~np.ma.getmaskarray(n_passes)  # the plot's pixels
-    seen = inside & (n_passes.filled(0) > 0)
+    # Read first, so a missing layer is a 503 whatever the plot (a broken server, not missing data).
+    cover = land_cover(polygon)
+    water = inside & (cover == PERMANENT_WATER)
+    # Permanent water is neither "seen" nor "never flooded": the denominator stays every pixel of the plot, so a
+    # mostly-water plot falls under MIN_OBSERVED_FRACTION and is unknown.
+    seen = inside & (n_passes.filled(0) > 0) & ~water
     # Rounded before the MIN_OBSERVED_FRACTION test, so the reported share and the status always agree.
     observed = round(float(seen.sum() / max(inside.sum(), 1)), 3)
     # How much data sits behind the answer is reported either way, so "unknown" can say why.
-    behind = dict(observed_fraction=observed, water_fraction=0.0,
+    behind = dict(observed_fraction=observed, water_fraction=round(float(water.sum() / max(inside.sum(), 1)), 3),
                   n_passes=int(np.median(n_passes.filled(0)[seen])) if seen.any() else 0,
                   algorithm_version="gfm-ensemble", **period)
-    # Read first, so a missing layer is a 503 whatever the plot (a broken server, not missing data).
-    cover = land_cover(polygon)
     if observed < MIN_OBSERVED_FRACTION:  # GFM excluded (most of) the plot: high ground, city, forest, radar shadow
         return Flood(status="unknown", flood_dates=[], flooded_fraction=None, cropland_share=[], **behind)
     passes = [(date.fromisoformat(name[:10]), band.filled(0)) for name, band in zip(names[2:], data[2:])]
@@ -241,7 +245,8 @@ def judge_flood(f: Flood) -> Verdict:
     if f.status == "unknown":
         return Verdict(status="incomplete", reasons=[
             f"satellites saw only {f.observed_fraction:.1%} of the plot (under {MIN_OBSERVED_FRACTION:.0%}), "
-            f"so its flood history is unknown"])
+            f"so its flood history is unknown"
+            + (f" ({f.water_fraction:.0%} of the plot is permanent water, which isn't judged)" if f.water_fraction else "")])
     if f.flood_dates:
         n = len(f.flood_dates)
         return Verdict(status="flagged", reasons=[

@@ -169,6 +169,37 @@ def test_cropland_share(layers, monkeypatch):
     assert (dry["status"], dry["flooded_fraction"], dry["cropland_share"]) == ("measured", 0.0, [])
 
 
+def test_permanent_water_is_not_seen(layers):
+    with rasterio.open(layers / "worldcover.tif", "r+") as dst:
+        dst.write(np.full((1, 10, 10), main.PERMANENT_WATER, "uint8"))
+    flood = client.post("/evidence", json=LEFT).json()["flood"]
+    assert (flood["status"], flood["water_fraction"], flood["flood_dates"], flood["flooded_fraction"]) == ("unknown", 1.0, [], None)
+    assert "permanent water" in main.judge_flood(main.Flood(**flood)).reasons[0]
+
+
+REAL = all(p.exists() for p in (main.FLOOD_PATH, main.WORLDCOVER_PATH))
+
+
+def square_ha(lat, lon, ha=78):
+    """A square of ha hectares centred on lat, lon (about 883 m a side for 78 ha)."""
+    side = math.sqrt(ha * 10_000)
+    dlat, dlon = side / 111_320, side / (111_320 * math.cos(math.radians(lat)))
+    return {"type": "Polygon", "coordinates": [[[lon + a * dlon / 2, lat + b * dlat / 2]
+                                                 for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))]]}
+
+
+@pytest.mark.skipif(not REAL, reason="needs the real flood_gfm.tif and worldcover.tif in data/processed/")
+def test_permanent_water_on_real_plots():
+    lake = client.post("/evidence", json=square_ha(45.500, 28.080)).json()["flood"]  # Lake Brates
+    assert (lake["status"], lake["flood_dates"], lake["flooded_fraction"]) == ("unknown", [], None)
+    assert lake["water_fraction"] > 0.95
+    field = client.post("/evidence", json=square_ha(45.445, 28.170)).json()["flood"]  # farmland, floods
+    assert field["status"] == "measured" and len(field["flood_dates"]) == 3 and field["water_fraction"] == 0.0
+    assert field["flooded_fraction"] == pytest.approx(0.41, abs=0.03)
+    bank = client.post("/evidence", json=square_ha(45.440, 28.100)).json()["flood"]  # Danube bank, ~70 % river
+    assert bank["water_fraction"] == pytest.approx(0.7, abs=0.05)
+
+
 def test_cropland_layer_missing_is_503(layers, monkeypatch):
     monkeypatch.setattr(main, "WORLDCOVER_PATH", layers / "missing.tif")
     r = client.post("/evidence", json=LEFT)
