@@ -10,6 +10,8 @@ export type Sample = { name: string; note: string; expect: string; area_ha: numb
 // The backend's test plots, grouped by what the team expects to see (the "expect" field of plots.geojson)
 const GROUPS: [string, string][] = [
   ['flood_sept_2024', 'Flooded in Sept 2024'],
+  ['never_flooded', 'No water seen (control)'],
+  ['never_flooded', 'No water seen (control)'],
   ['unknown', 'High ground: the flood answer is Unknown'],
   ['spring_false_alarm', 'Farmland with a spring false alarm'],
   ['measured_flood', 'Water seen on several dates (some may be false alarms)'],
