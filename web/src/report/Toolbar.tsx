@@ -50,6 +50,8 @@ type RailProps = {
 /** Vertical tool rail on the left of the map (Acres / Global Nature Watch), icon + short label so nothing needs a hover */
 export function ToolRail({ tool, hasPlot, locked, recent, history, onTool, onUndo, onRedo, onClear, onLocate, onRecent }: RailProps) {
   const [menu, setMenu] = useState<'shapes' | 'recent' | null>(null)
+  const lockTip = (tip: string) => (locked ? 'Locked while the check runs' : tip)
+  const shapes = menu === 'shapes' && !locked // a check closes the row: its buttons would wipe the plot
   const toggle = (t: Tool) => onTool(tool === t ? null : t)
   const activeShape = SHAPES.find((s) => s.id === tool) // while drawing one, the Shapes button shows which
 
@@ -63,20 +65,20 @@ export function ToolRail({ tool, hasPlot, locked, recent, history, onTool, onUnd
 
   return (
     <nav aria-label="Drawing tools" style={enter} className={`lh-in absolute left-4 top-4 z-10 flex w-[76px] flex-col items-stretch gap-0.5 p-1.5 ${pill}`}>
-      <RailButton icon={PolygonIcon} label="Draw" aria="Draw a polygon" tip="Draw: click each corner of your plot" active={tool === 'polygon'} disabled={locked} onClick={() => toggle('polygon')} />
+      <RailButton icon={PolygonIcon} label="Draw" aria="Draw a polygon" tip={lockTip('Draw: click each corner of your plot')} active={tool === 'polygon'} disabled={locked} onClick={() => toggle('polygon')} />
       {/* Shapes: a row that extends out of the rail to the right, one shape after another (styles.css "Shape row") */}
       <div className="relative">
         <RailButton
           icon={activeShape?.icon ?? Shapes}
           label={activeShape?.label ?? 'Shapes'}
           aria="Rectangle, circle or freehand"
-          tip="Shapes: rectangle, circle or freehand"
+          tip={lockTip('Shapes: rectangle, circle or freehand')}
           active={activeShape !== undefined || menu === 'shapes'}
-          expanded={menu === 'shapes'}
+          expanded={shapes}
           disabled={locked}
           onClick={() => setMenu(menu === 'shapes' ? null : 'shapes')}
         />
-        {menu === 'shapes' && (
+        {shapes && (
           <div role="group" aria-label="Shapes" className={`lh-shape-row absolute left-full top-0 z-10 ml-3 flex gap-0.5 p-1.5 ${pill}`}>
             {SHAPES.map((s, i) => (
               <div key={s.id} style={{ '--i': i } as CSSProperties} className="w-[76px]">
@@ -95,12 +97,12 @@ export function ToolRail({ tool, hasPlot, locked, recent, history, onTool, onUnd
           </div>
         )}
       </div>
-      <RailButton icon={PencilSimpleLine} label="Edit" aria="Edit corners" tip={hasPlot ? 'Edit: move the corners of your plot' : 'Edit: draw a plot first'} active={tool === 'edit'} disabled={!hasPlot || locked} onClick={() => toggle('edit')} />
+      <RailButton icon={PencilSimpleLine} label="Edit" aria="Edit corners" tip={lockTip(hasPlot ? 'Edit: move the corners of your plot' : 'Edit: draw a plot first')} active={tool === 'edit'} disabled={!hasPlot || locked} onClick={() => toggle('edit')} />
       <RailButton icon={TextT} label="Note" aria="Add a note" tip="Note: mark a well, a road or a fence" active={tool === 'text'} onClick={() => toggle('text')} />
       <Line />
-      <RailButton icon={ArrowCounterClockwise} label="Undo" aria="Undo the last step" tip={history.undo ? 'Undo the last step' : 'Undo: nothing to undo yet'} disabled={!history.undo || locked} onClick={onUndo} />
-      <RailButton icon={ArrowClockwise} label="Redo" aria="Redo the step you undid" tip={history.redo ? 'Redo the step you undid' : 'Redo: nothing to redo'} disabled={!history.redo || locked} onClick={onRedo} />
-      <RailButton icon={Trash} label="Clear" aria="Clear the plot and notes" tip={hasPlot || tool ? 'Clear: remove the plot and notes' : 'Clear: nothing to clear yet'} disabled={(!hasPlot && !tool) || locked} onClick={onClear} />
+      <RailButton icon={ArrowCounterClockwise} label="Undo" aria="Undo the last step" tip={lockTip(history.undo ? 'Undo the last step' : 'Undo: nothing to undo yet')} disabled={!history.undo || locked} onClick={onUndo} />
+      <RailButton icon={ArrowClockwise} label="Redo" aria="Redo the step you undid" tip={lockTip(history.redo ? 'Redo the step you undid' : 'Redo: nothing to redo')} disabled={!history.redo || locked} onClick={onRedo} />
+      <RailButton icon={Trash} label="Clear" aria="Clear the plot and notes" tip={lockTip(hasPlot || tool ? 'Clear: remove the plot and notes' : 'Clear: nothing to clear yet')} disabled={(!hasPlot && !tool) || locked} onClick={onClear} />
       <Line />
       <div className="relative">
         <RailButton icon={ClockCounterClockwise} label="Recent" aria="Recent plots" tip="Recent: your last 10 plots" active={menu === 'recent'} expanded={menu === 'recent'} onClick={() => setMenu(menu === 'recent' ? null : 'recent')} />
