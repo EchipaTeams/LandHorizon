@@ -18,27 +18,53 @@ export const AREA_BBOX = [27.5, 45.35, 28.25, 45.85] as const
 export const FARMLAND_CAVEAT =
   "On farmland, radar flood detections can include false alarms. GFM's documentation names 'certain growing conditions and agricultural practices over cropland' as a cause."
 
-const pct = (x: number) => `${Math.round(x * 100)}%`
+const pct = (x: number) => (x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`) // never 0% for a little water
 export const day = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+/** Whole percent, rounded down: 0.499 must not read as 50% where a threshold is 50% */
+const pctDown = (x: number) => `${Math.floor(x * 100)}%`
+const upper = (s: string) => s[0].toUpperCase() + s.slice(1)
+
+/** The API's overall verdict (older saved reports have none) */
+export const verdict = (e: Evidence) => e.overall as Evidence['overall'] | undefined
+
+export const VERDICT_LABEL = { flagged: 'Flagged', not_flagged: 'Not flagged', incomplete: 'Incomplete' } as const
+
+const waterLine = (f: Evidence['flood']) =>
+  (f.water_fraction ?? 0) > 0 ? `${pct(f.water_fraction)} of this plot is a river or lake; flood maps leave permanent water out.` : null
 
 export function flood(e: Evidence): Answer {
   const f = e.flood
   const source = `Flood maps from Sentinel-1 radar (Copernicus GFM), ${day(f.period_start)} to ${day(f.period_end)}`
+  const water = waterLine(f)
   if (f.status === 'unknown' || f.flooded_fraction == null) {
-    const lines = [`The radar could see only ${pct(f.observed_fraction)} of the plot. We need at least half to answer.`]
-    if (e.terrain.hand_m != null)
+    // Permanent water is left out of what the radar can judge: over half of the plot can make the rest too small
+    const why =
+      (f.water_fraction ?? 0) >= 0.5
+        ? `${pct(f.water_fraction)} of this plot is a river or lake, which flood maps leave out. The radar could see only ${pctDown(f.observed_fraction)} of the plot as land. We need at least half to answer.`
+        : `The radar could see only ${pctDown(f.observed_fraction)} of the plot. We need at least half to answer.`
+    const lines = [why]
+    if (e.terrain.hand_m != null && verdict(e)?.terrain.status === 'not_flagged')
       lines.push(`The plot sits ${e.terrain.hand_m} m above the nearest stream. Flood maps leave out high ground, which is a common reason.`)
     return { status: 'unknown', value: 'Unknown', lines, source }
   }
   const seen = `${f.n_passes} radar passes over each spot, ${pct(f.observed_fraction)} of the plot seen.`
-  if (f.flood_dates.length === 0)
+  if (f.flood_dates.length === 0) {
+    const none = f.flooded_fraction === 0
     return {
       status: 'measured',
-      value: 'No water seen',
-      lines: ['Sentinel-1 did not see water on this plot in this period. That is not proof it never floods.', seen],
+      value: none ? 'No water seen' : `Water on ${pct(f.flooded_fraction)} of the plot at least once`,
+      lines: [
+        none
+          ? 'Sentinel-1 did not see water on this plot in this period. That is not proof it never floods.'
+          : `Water on ${pct(f.flooded_fraction)} of the plot at least once, but never on 5% or more in one pass. That is not proof it never floods.`,
+        seen,
+        ...(water ? [water] : []),
+      ],
       source,
     }
+  }
   // One year: the dates fit in a sentence. Several years: count them; the card's month grid shows when
   const years = floodGrid(f)
   const wetYears = years.filter((r) => r.months.some((m) => m.state === 'wet')).length
@@ -47,7 +73,7 @@ export function flood(e: Evidence): Answer {
     years.length > 1
       ? `Seen under water at least once ${period(f)}: in ${wetYears} of ${years.length} years, last on ${day([...f.flood_dates].sort().at(-1)!)}.`
       : `Seen under water at least once ${period(f)}: on ${f.flood_dates.map(day).join(', ')}.`
-  return { status: 'measured', value: `Water seen on ${pct(f.flooded_fraction)} of the plot`, lines: [first, seen, FARMLAND_CAVEAT], source }
+  return { status: 'measured', value: `Water seen on ${pct(f.flooded_fraction)} of the plot`, lines: [first, seen, ...(water ? [water] : []), FARMLAND_CAVEAT], source }
 }
 
 /** "in 2024" or "between 2015 and 2025" */
@@ -64,6 +90,8 @@ export function meaning(e: Evidence): string[] {
       ? 'We could not tell whether this plot floods. Ask the seller and the neighbours about past floods.'
       : f.flood_dates.length
         ? 'Radar saw standing water on part of this plot. Ask the seller and the neighbours when and how often it floods.'
+        : f.flooded_fraction > 0
+        ? `Radar saw a little water here ${period(f)}, never on 5% or more of the plot in one pass. It only sees the days a satellite passed, so ask locally about older floods.`
         : `Radar saw no water here ${period(f)}. It only sees the days a satellite passed, so ask locally about older floods.`,
     g.status === 'unknown' || g.velocity_mm_yr == null
       ? 'Ground movement could not be measured here. If you plan to build, a geotechnical study is the way to know.'
@@ -72,9 +100,9 @@ export function meaning(e: Evidence): string[] {
   ]
 }
 
-export type FloodMonth = { state: 'wet' | 'dry' | 'none'; dates: string[] }
+export type FloodMonth = { state: 'wet' | 'clear' | 'none'; dates: string[] }
 /** The flood card's month grid (the landing's "Four answers" grid): a row per year of the period, a cell per month.
- *  'none' = outside the period; a partly covered month counts as covered. */
+ *  'none' = outside the period; 'clear' = no flood date (a month with no usable pass looks the same); a partly covered month counts as covered. */
 export function floodGrid(f: Evidence['flood']): { year: number; months: FloodMonth[] }[] {
   const [from, to] = [f.period_start.slice(0, 7), f.period_end.slice(0, 7)]
   const rows = []
@@ -82,7 +110,7 @@ export function floodGrid(f: Evidence['flood']): { year: number; months: FloodMo
     const months = Array.from({ length: 12 }, (_, m): FloodMonth => {
       const ym = `${year}-${String(m + 1).padStart(2, '0')}`
       const dates = f.flood_dates.filter((d) => d.startsWith(ym))
-      return { state: ym < from || ym > to ? 'none' : dates.length ? 'wet' : 'dry', dates }
+      return { state: ym < from || ym > to ? 'none' : dates.length ? 'wet' : 'clear', dates }
     })
     rows.push({ year, months })
   }
@@ -90,13 +118,14 @@ export function floodGrid(f: Evidence['flood']): { year: number; months: FloodMo
 }
 
 export function terrain(e: Evidence): Answer {
+  const why = (verdict(e)?.terrain.reasons ?? []).map(upper).map((r) => `${r}.`)
   const source = 'Height above the nearest stream, from the Copernicus 30 m elevation model (HAND)'
   if (e.terrain.status === 'unknown' || e.terrain.hand_m == null)
-    return { status: 'unknown', value: 'Unknown', lines: ['There is no elevation data under most of the plot.'], source }
+    return { status: 'unknown', value: 'Unknown', lines: ['There is no elevation data under most of the plot.', ...why], source }
   return {
     status: 'measured',
     value: `${e.terrain.hand_m} m`,
-    lines: ['How high the plot sits above the nearest stream or river.'],
+    lines: ['How high the plot sits above the nearest stream or river.', ...why],
     source,
   }
 }
