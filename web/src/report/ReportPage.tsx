@@ -97,6 +97,9 @@ export function ReportPage() {
     forget()
   }
 
+  // PlotMap keeps the first onEdit it gets, so this reads the ref, not state
+  const checking = () => running.current !== null && !running.current.signal.aborted
+
   async function run(p: Polygon) {
     running.current?.abort() // one check at a time: a late answer for the previous plot must never show
     setView('check')
@@ -105,9 +108,16 @@ export function ReportPage() {
       setCheck({ at: 'error', message: 'This plot is outside the covered area. Draw it inside the Galați pilot area (the clear part of the map).' })
       return
     }
+    if (areaHa(p.coordinates[0]) > 1000 && !confirm(`This plot is ${formatHa(areaHa(p.coordinates[0]))}. Checking a plot this large can take several minutes. Check anyway?`)) {
+      setCheck({ at: 'idle' })
+      return
+    }
+    map.current?.setTool(null) // leave Edit/Draw: the plot is locked while the check runs
+    setTool(null)
     setCheck({ at: 'loading' })
     const ac = (running.current = new AbortController())
     const [r, where] = await Promise.all([getEvidence(p, ac.signal), placeName(p)])
+    if (running.current === ac) running.current = null
     if (ac.signal.aborted) return // cancelled: the plot is already back to "Check this plot"
     if (!r.ok) return setCheck({ at: 'error', message: r.message })
     const report: Report = { at: new Date().toISOString(), plot: p, data: r.data, place: where, mock: MOCK }
@@ -254,6 +264,7 @@ export function ReportPage() {
             <ToolRail
               tool={tool}
               hasPlot={plot !== null}
+              locked={check.at === 'loading'}
               recent={recent}
               onTool={pickTool}
               history={steps}
@@ -269,7 +280,7 @@ export function ReportPage() {
               ref={map}
               onReady={openShared}
               onFinish={(p) => (setPlot(p), setTool(null))}
-              onEdit={(p) => (setPlot(p), setCheck({ at: 'idle' }))}
+              onEdit={(p) => !checking() && (setPlot(p), setCheck({ at: 'idle' }))}
               onCheck={() => plot && run(plot)}
               onHistory={setSteps}
               onZoom={(z) => {
