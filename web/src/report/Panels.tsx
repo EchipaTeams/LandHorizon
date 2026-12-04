@@ -13,7 +13,7 @@ const GROUPS: [string, string][] = [
   ['never_flooded', 'Never flooded'],
   ['unknown', 'High ground: the flood answer is Unknown'],
   ['spring_false_alarm', 'Farmland with a spring false alarm'],
-  ['measured_flood', 'Flooded on several dates'],
+  ['measured_flood', 'Water seen on several dates'],
   ['permanent_water', 'Lake and river (provisional)'],
   ['probe', 'Edge cases: partly seen, or next to water'],
 ]

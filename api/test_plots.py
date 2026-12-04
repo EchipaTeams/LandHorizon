@@ -100,12 +100,11 @@ def test_dry_plot_has_no_flood_date(plot):
     assert flood["status"] == "measured" and flood["flood_dates"] == []
 
 
+@pytest.mark.skipif(not STARTS_BEFORE_2024, reason="2024-only flood file: dates may all be outside the sample")
 @pytest.mark.parametrize("plot", by_name("measured_flood"))
 def test_measured_flood_has_dates(plot):
     flood = evidence(plot)["flood"]
     assert flood["status"] == "measured" and flood["flood_dates"]
-
-
 
 
 @pytest.mark.parametrize("plot", by_name("unknown"))
