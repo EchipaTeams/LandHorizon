@@ -92,7 +92,7 @@ def test_plot_across_the_edge_is_refused(layers):
 
 def test_flood(layers, monkeypatch):
     measured = client.post("/evidence", json=LEFT).json()["flood"]
-    assert measured == {"status": "measured", "observed_fraction": 1.0, "flood_dates": ["2024-09-14"], "n_passes": 3,
+    assert measured == {"status": "measured", "observed_fraction": 1.0, "water_fraction": 0.0, "flood_dates": ["2024-09-14"], "n_passes": 3,
                         "flooded_fraction": 1.0, "cropland_share": [1.0],
                         "algorithm_version": "gfm-ensemble", "period_start": "2024-01-01", "period_end": "2024-12-31"}  # end reported inclusive
 
@@ -106,7 +106,7 @@ def test_flood(layers, monkeypatch):
 
     # The unknown rule: a plot no pass could see is "unknown" with no fraction, never "0 % flooded".
     unseen = client.post("/evidence", json=RIGHT).json()["flood"]
-    assert unseen == {"status": "unknown", "observed_fraction": 0.0, "flood_dates": [], "n_passes": 0,
+    assert unseen == {"status": "unknown", "observed_fraction": 0.0, "water_fraction": 0.0, "flood_dates": [], "n_passes": 0,
                       "flooded_fraction": None, "cropland_share": [], "algorithm_version": "gfm-ensemble",
                       "period_start": "2024-01-01", "period_end": "2024-12-31"}  # the period is known even here
 
@@ -114,7 +114,7 @@ def test_flood(layers, monkeypatch):
     mostly = client.post("/evidence", json=square(28.0032, 45.4012, d=0.0026)).json()["flood"]  # 2 of 3 columns seen
     assert (mostly["status"], mostly["observed_fraction"], mostly["flooded_fraction"]) == ("measured", 0.667, 1.0)
     barely = client.post("/evidence", json=square(28.0042, 45.4012, d=0.0026)).json()["flood"]  # 1 of 3 columns seen
-    assert barely == {"status": "unknown", "observed_fraction": 0.333, "flood_dates": [], "n_passes": 3,
+    assert barely == {"status": "unknown", "observed_fraction": 0.333, "water_fraction": 0.0, "flood_dates": [], "n_passes": 3,
                       "flooded_fraction": None, "cropland_share": [], "algorithm_version": "gfm-ensemble",  # still unknown
                       "period_start": "2024-01-01", "period_end": "2024-12-31"}
 
@@ -167,6 +167,39 @@ def test_cropland_share(layers, monkeypatch):
     monkeypatch.setattr(main, "FLOOD_PATH", flood_file(layers / "dry.tif", dry))
     dry = client.post("/evidence", json=LEFT).json()["flood"]
     assert (dry["status"], dry["flooded_fraction"], dry["cropland_share"]) == ("measured", 0.0, [])
+
+
+def test_permanent_water_is_not_seen(layers, monkeypatch):
+    # Dry in every pass: water GFM never saw flooded is dropped.
+    monkeypatch.setattr(main, "FLOOD_PATH", flood_file(layers / "dry.tif", {"2024-09-14T04": np.zeros((10, 10), bool)}))
+    with rasterio.open(layers / "worldcover.tif", "r+") as dst:
+        dst.write(np.full((1, 10, 10), main.PERMANENT_WATER, "uint8"))
+    flood = client.post("/evidence", json=LEFT).json()["flood"]
+    assert (flood["status"], flood["water_fraction"], flood["flood_dates"], flood["flooded_fraction"]) == ("unknown", 1.0, [], None)
+    assert "100.0% of the plot is a lake or river" in main.judge_flood(main.Flood(**flood)).reasons[0]
+
+
+def test_water_seen_flooded_stays_seen(layers):
+    # Class 80 on the whole of LEFT: the 14 Sept wet pixels still count, so the date survives.
+    with rasterio.open(layers / "worldcover.tif", "r+") as dst:
+        dst.write(np.full((1, 10, 10), main.PERMANENT_WATER, "uint8"))
+    flood = client.post("/evidence", json=LEFT).json()["flood"]
+    assert (flood["status"], flood["flood_dates"], flood["water_fraction"]) == ("measured", ["2024-09-14"], 1.0)
+
+
+def test_partly_permanent_water(layers, monkeypatch):
+    # The 5x5 px plot (cols 0-4, rows 5-9): water on col 4, dry in every pass; wet only on col 0 (land).
+    with rasterio.open(layers / "worldcover.tif", "r+") as dst:
+        cover = dst.read(1)
+        cover[:, 4] = main.PERMANENT_WATER
+        dst.write(cover, 1)
+    wet = np.zeros((10, 10), bool)
+    wet[:, 0] = True
+    monkeypatch.setattr(main, "FLOOD_PATH", flood_file(layers / "partial.tif", {"2024-09-14T04": wet}))
+    flood = client.post("/evidence", json=square(28.0002, 45.4002, d=0.0045)).json()["flood"]
+    # Observed is the land share (4 of 5 cols); flooded_fraction is over those pixels only (1 of 4 cols).
+    assert (flood["observed_fraction"], flood["water_fraction"], flood["flooded_fraction"]) == (0.8, 0.2, 0.25)
+    assert (flood["status"], flood["flood_dates"]) == ("measured", ["2024-09-14"])
 
 
 def test_cropland_layer_missing_is_503(layers, monkeypatch):
@@ -260,7 +293,7 @@ def test_overall(layers):
 
 
 def test_judge():
-    flood = dict(observed_fraction=1.0, n_passes=212, flooded_fraction=0.0, cropland_share=[], algorithm_version="x",
+    flood = dict(observed_fraction=1.0, water_fraction=0.0, n_passes=212, flooded_fraction=0.0, cropland_share=[], algorithm_version="x",
                  period_start=date(2024, 1, 1), period_end=date(2024, 12, 31))
     dry = main.Flood(status="measured", flood_dates=[], **flood)
     wet = main.Flood(status="measured", flood_dates=[date(2024, 9, 14), date(2024, 9, 21)], **flood)

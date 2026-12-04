@@ -427,7 +427,9 @@ The 88 real flood bands of the 2024 file were repeated to 1,200 bands and writte
 
   Several dates flag thousands of hectares (2021-03-30: 7,624 ha), which could be spring high water as much as tilled soil. River levels and EMS activations for these dates weren't checked.
 - **What would settle it:** a clear Sentinel-2 image near each date, as for 30 Apr 2024 (bare fields, no water). Not run. Sentinel-2 is suggested as part of the fix for the spring false alarm in general: what it could and couldn't do, and its cost, in [architecture.md](architecture.md), *Open decisions → False flood dates outside real floods*.
-- **For whoever picks this up:** `uv run pytest` with the 10-year file gives 3 xfails in `test_dry_plot_has_no_flood_date`; they are this, not a regression. When the dates go away the test passes, and strict turns that into a failure: remove the mark. If they're confirmed false alarms, they belong with the spring false alarm (`test_no_flood_date_in_the_spring_no_flood_window`, xfail strict). If they're real floods, `plots.geojson` mislabels the plots.
+- **For whoever picks this up:** see the 4 Dec 2026 line below (the test and its xfail mark are gone).
+
+4 Dec 2026: floodplain-dry-1/2/3 relabelled measured_flood on the 10-year file (lead decision, audit fixes); the test and its mark are removed; never-flooded-1 is the new negative control. If Sentinel-2 shows the dates are false alarms, move them to a spring_false_alarm-style strict xfail; if real floods, the label stands.
 
 ### API time on the real file
 `checks/api_timing/api_timing.py`, `POST /evidence` on the 20 plots, in-process, warm, on the F3 machine (Ryzen 7 7700), idle:

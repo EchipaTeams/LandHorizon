@@ -1,6 +1,6 @@
 import { Fragment, type CSSProperties, type ReactNode } from 'react'
 import { ArrowDown, Waves } from '@phosphor-icons/react'
-import { ANSWERS, day, floodGrid, formatHa, meaning, periods, summary, type Answer, type AnswerId, type Evidence } from '../api/display'
+import { ANSWERS, day, floodGrid, formatHa, meaning, periods, summary, upper, verdict, VERDICT_LABEL, type Answer, type AnswerId, type Evidence } from '../api/display'
 import type { Report } from '../lib/account'
 import { GroundChart, HeightChart } from './Charts'
 import { at, card, outlineBtn, longDate } from './ui'
@@ -28,6 +28,7 @@ export function ReportView({ report, saved, hint, onRun, onDraw }: { report: Rep
       <h1 className="mt-2 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">What the satellites saw</h1>
       <p className="mt-3 text-[1.0625rem] leading-relaxed text-ink-soft">{summary(d)}</p>
       <p className="mt-2 text-[0.8125rem] font-medium text-green-mid">{periods(d)}</p>
+      <OverallVerdict d={d} className="mt-4" />
       </div>
 
       {/* All three at a glance; the cards below hold the detail */}
@@ -59,6 +60,20 @@ export function ReportView({ report, saved, hint, onRun, onDraw }: { report: Rep
         <button type="button" onClick={onDraw} className={`${outlineBtn} w-full`}>Check another plot</button>
       </div>
     </section>
+  )
+}
+
+/** The API's overall verdict and its reasons, in the API's words */
+export function OverallVerdict({ d, className = '' }: { d: Evidence; className?: string }) {
+  const v = verdict(d)
+  if (!v) return null
+  return (
+    <div className={`${className} rounded-[4px] border border-forest/15 px-3 py-2.5 text-[0.875rem]`}>
+      <h2 className="font-sans text-[0.875rem] font-medium tracking-normal text-forest">Overall: {VERDICT_LABEL[v.status]}</h2>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-ink-soft">
+        {v.reasons.map((r) => <li key={r}>{upper(r)}.</li>)}
+      </ul>
+    </div>
   )
 }
 
@@ -170,7 +185,7 @@ function FloodGrid({ rows }: { rows: ReturnType<typeof floodGrid> }) {
     <div className="lh-flood mt-4">
       <div
         role="img"
-        aria-label={`Months from ${rows[0].year} to ${rows.at(-1)!.year}. ${wet.length ? `Water seen on ${wet.map(day).join(', ')}.` : 'No water seen.'}`}
+        aria-label={`Months from ${rows[0].year} to ${rows.at(-1)!.year}. ${wet.length ? `Water seen on ${wet.map(day).join(', ')}.` : 'No month with a flood date.'}`}
         className="grid grid-cols-[2.5rem_repeat(12,minmax(0,1fr))] gap-1 text-[0.6875rem] text-ink-mute print:gap-[3px] print:text-[0.5625rem]"
       >
         <span />
@@ -183,15 +198,15 @@ function FloodGrid({ rows }: { rows: ReturnType<typeof floodGrid> }) {
                 key={j}
                 title={m.dates.map(day).join(', ') || undefined}
                 style={{ '--d': i * 12 + j } as CSSProperties}
-                className={`flood-cell aspect-square rounded-[1px] print:aspect-auto print:h-[8px] ${m.state === 'wet' ? 'flood-wet bg-water-deep' : m.state === 'dry' ? 'bg-cream-soft' : hatch}`}
+                className={`flood-cell aspect-square rounded-[1px] print:aspect-auto print:h-[8px] ${m.state === 'wet' ? 'flood-wet bg-water-deep' : m.state === 'clear' ? 'bg-cream-soft' : hatch}`}
               />
             ))}
           </Fragment>
         ))}
       </div>
       <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] text-ink-mute print:mt-2 print:gap-x-3 print:text-[0.625rem]">
-        <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-[1px] bg-water-deep" aria-hidden="true" />Standing water detected</span>
-        <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-[1px] bg-cream-soft" aria-hidden="true" />Dry</span>
+        <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-[1px] bg-water-deep" aria-hidden="true" />Flood date (water on 5% or more in one pass)</span>
+        <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-[1px] bg-cream-soft" aria-hidden="true" />No flood date</span>
         {outside && <span className="inline-flex items-center gap-2"><span className={`size-2.5 rounded-[1px] ${hatch}`} aria-hidden="true" />No data</span>}
       </p>
       {/* Paper has no hover: the exact dates, year by year */}

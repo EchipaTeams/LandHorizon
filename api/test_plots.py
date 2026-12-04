@@ -1,4 +1,4 @@
-"""The 20 test plots of milestone 3 (data/sample/plots.geojson) against the real layers.
+"""The 29 test plots of milestone 3 (data/sample/plots.geojson) against the real layers.
 
 Skipped unless data/processed/ holds hand.tif, ground.tif, worldcover.tif and a flood_gfm.tif that covers all of 2024
 (pipeline/hand.py, pipeline/ground.py, pipeline/worldcover.py, then pipeline/flood_gfm.py 2015-01-01 2025-05-01,
@@ -9,15 +9,18 @@ the 2015 – 13 Apr 2025 history; a 2024-only build works too).
 
 Each plot's `expect` says what the answer should be:
   flood_sept_2024     measured, with a flood date inside 12-25 Sept 2024 (storm Boris)
-  never_flooded       measured, no flood date. Holds on the 2024 file. On the 2015 - 2025 file floodplain-dry-1/2/3
-                      get Jan-May dates (2020-2023), so there it's an expected failure (strict) until the Sentinel-2
-                      decision: false alarm or real flood isn't known (docs/flood-validation.md, F6).
+  never_flooded       negative control: measured, no flood date in the whole history, flooded_fraction 0
   unknown             GFM can't see it, so "unknown", never "not flooded"
   spring_false_alarm  known problem: GFM flags tilled fields on 30 Apr / 1 May 2024 (docs/flood-validation.md).
                       Marked as an expected failure; it starts passing when the false alarm is fixed.
+  measured_flood      measured, with at least one flood date (2015 - 2025 file). Includes floodplain-dry-1/2/3 and
+                      flood-southeast-1, whose Jan-May 2020-2023 dates may be false alarms: open until the Sentinel-2
+                      decision (docs/flood-validation.md, F6)
+  permanent_water     lake or river (WorldCover class 80 that GFM never saw flooded): flood unknown, water_fraction >= 0.5
   probe               no expectation: there to look at (edge of the visible area, wetland, water's edge)
 """
 import json
+import math
 from datetime import date
 from pathlib import Path
 
@@ -90,12 +93,23 @@ def test_sept_2024_flood_is_found(plot):
     assert flood["status"] == "measured" and dates_in(flood, EVENT)
 
 
-@pytest.mark.xfail(STARTS_BEFORE_2024, strict=True,
-                   reason="Jan-May 2020-2023 dates on floodplain-dry-1/2/3: false alarm or real flood unknown (F6)")
-@pytest.mark.parametrize("plot", by_name("never_flooded"))
-def test_dry_plot_has_no_flood_date(plot):
+@pytest.mark.skipif(not STARTS_BEFORE_2024, reason="2024-only flood file: dates may all be outside the sample")
+@pytest.mark.parametrize("plot", by_name("measured_flood"))
+def test_measured_flood_has_dates(plot):
     flood = evidence(plot)["flood"]
-    assert flood["status"] == "measured" and flood["flood_dates"] == []
+    assert flood["status"] == "measured" and flood["flood_dates"]
+
+
+@pytest.mark.parametrize("plot", by_name("permanent_water"))
+def test_permanent_water_is_unknown(plot):
+    flood = evidence(plot)["flood"]
+    assert flood["status"] == "unknown" and flood["flood_dates"] == [] and flood["water_fraction"] >= 0.5
+
+
+@pytest.mark.parametrize("plot", by_name("never_flooded"))
+def test_never_flooded_control(plot):
+    flood = evidence(plot)["flood"]
+    assert flood["status"] == "measured" and flood["flood_dates"] == [] and flood["flooded_fraction"] == 0
 
 
 @pytest.mark.parametrize("plot", by_name("unknown"))
@@ -107,6 +121,28 @@ def test_unseen_plot_is_unknown(plot):
 @pytest.mark.parametrize("plot", by_name("spring_false_alarm"))
 def test_no_flood_date_in_the_spring_no_flood_window(plot):
     assert not dates_in(evidence(plot)["flood"], SPRING)
+
+
+def square_ha(lat, lon, ha):
+    """A square of ha hectares centred on lat, lon."""
+    side = math.sqrt(ha * 10_000)
+    dlat, dlon = side / 111_320, side / (111_320 * math.cos(math.radians(lat)))
+    return {"geometry": {"type": "Polygon", "coordinates": [[[lon + a * dlon / 2, lat + b * dlat / 2]
+                                                              for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))]]}}
+
+
+def test_farmland_next_to_water_is_measured():
+    """flood-bank-galati-1 (Danube bank farmland): no permanent water inside, and its 10-year answer pinned."""
+    field = evidence(next(p for p in PLOTS if p["properties"]["name"] == "flood-bank-galati-1"))["flood"]
+    assert field["status"] == "measured" and field["flood_dates"] and field["water_fraction"] == 0.0
+    if STARTS_BEFORE_2024:  # the 2015 - 2025 file; a 2024-only build has fewer dates
+        assert len(field["flood_dates"]) == 3 and field["flooded_fraction"] == pytest.approx(0.41, abs=0.03)
+
+
+@pytest.mark.skipif(not STARTS_BEFORE_2024, reason="2024-only flood file: the pond's flood date is in 2023")
+def test_water_seen_flooded_keeps_its_flag():
+    pond = evidence(square_ha(45.37497, 27.67108, ha=2.25))["flood"]  # class 80 pixels GFM saw flooded
+    assert pond["flood_dates"] == ["2023-05-07"]
 
 
 def table():

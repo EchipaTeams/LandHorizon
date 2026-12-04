@@ -10,9 +10,11 @@ export type Sample = { name: string; note: string; expect: string; area_ha: numb
 // The backend's test plots, grouped by what the team expects to see (the "expect" field of plots.geojson)
 const GROUPS: [string, string][] = [
   ['flood_sept_2024', 'Flooded in Sept 2024'],
-  ['never_flooded', 'Never flooded'],
+  ['never_flooded', 'No water seen (control)'],
   ['unknown', 'High ground: the flood answer is Unknown'],
   ['spring_false_alarm', 'Farmland with a spring false alarm'],
+  ['measured_flood', 'Water seen on several dates (some may be false alarms)'],
+  ['permanent_water', 'Lake and river: permanent water, flood unknown'],
   ['probe', 'Edge cases: partly seen, or next to water'],
 ]
 
@@ -58,7 +60,7 @@ export function Help({ onBack }: { onBack: () => void }) {
       <div className="mt-5 space-y-4 text-[0.9375rem] leading-relaxed text-ink-soft">
         <p>Press Draw on the map and outline your plot (polygon, rectangle, circle or freehand), then press Check this plot. Edit corners fixes a corner without redrawing, and notes mark things like a well or a road. Only its outline is sent to our server, which reads the satellite records for that exact shape.</p>
         <p><strong className="font-medium text-forest">Flood history:</strong> the dates Sentinel-1 radar saw standing water on the plot.</p>
-        <p><strong className="font-medium text-forest">Height above the river:</strong> how high the plot sits above the nearest stream or river.</p>
+        <p><strong className="font-medium text-forest">Height above the nearest stream or drainage channel:</strong> how high the plot sits above it.</p>
         <p><strong className="font-medium text-forest">Ground movement:</strong> whether the ground slowly sinks or rises, in mm a year.</p>
         <p><strong className="font-medium text-forest">Unknown</strong> means the satellites could not measure it here. Each card says why. It never means safe.</p>
         <p>Only the Galați pilot area is covered for now: the land around Galați city, about 58 by 56 km, inside the dotted line on the map. This is a screening tool, not a geotechnical study or land survey.</p>

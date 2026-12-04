@@ -42,6 +42,8 @@ export interface components {
             status: "measured" | "unknown";
             /** Observed Fraction */
             observed_fraction: number;
+            /** Water Fraction */
+            water_fraction: number;
             /** Flood Dates */
             flood_dates: string[];
             /** N Passes */

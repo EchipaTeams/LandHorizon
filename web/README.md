@@ -15,7 +15,7 @@ Frontend UI/UX for LandHorizon: draw or select a land plot on a map, inspect sat
    - Dedicated `@media print` styles so the evidence view exports cleanly to PDF via the browser's native print dialog (`window.print()`).
 
 3. **Sample Plot Picker (`data/sample/plots.geojson`):**
-   - Alongside freehand polygon drawing on the map, the UI includes a quick selector to load any of the 20 test plots from [`data/sample/plots.geojson`](../data/sample/plots.geojson) (`flood_sept_2024`, `never_flooded`, `unknown`, `spring_false_alarm`, `probe`) for fast verification and demos.
+   - Alongside freehand polygon drawing on the map, the UI includes a quick selector to load any of the 29 test plots from [`data/sample/plots.geojson`](../data/sample/plots.geojson) (`flood_sept_2024`, `never_flooded`, `measured_flood`, `spring_false_alarm`, `permanent_water`, `unknown`, `probe`) for fast verification and demos.
 
 4. **Mock mode: a manual toggle, never an automatic fallback:**
    - `MOCK` in `api/main.py` looks measured (flood `measured`, 42 % flooded, HAND 1.7 m). If the UI switched to it by itself when the API failed, users would read fake data as real, which breaks the `unknown` rule.

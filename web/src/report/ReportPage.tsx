@@ -15,7 +15,7 @@ import { PrintSheet } from './PrintSheet'
 import { at, card, outlineBtn } from './ui'
 
 // saved: opened from My reports (shows its date and "Check again") rather than just checked
-type Check = { at: 'idle' } | { at: 'loading' } | { at: 'error'; message: string } | { at: 'done'; report: Report; saved: boolean }
+type Check = { at: 'idle' } | { at: 'loading' } | { at: 'confirm'; ha: number } | { at: 'error'; message: string } | { at: 'done'; report: Report; saved: boolean }
 type View = 'check' | 'samples' | 'help' | 'reports'
 
 const ZOOM_NOTICE = 'Zoom in until you can see your field, then draw. Searching a village takes you there.'
@@ -97,7 +97,8 @@ export function ReportPage() {
     forget()
   }
 
-  async function run(p: Polygon) {
+  /** confirmed: the user already agreed to a plot over 1000 ha */
+  async function run(p: Polygon, confirmed = false) {
     running.current?.abort() // one check at a time: a late answer for the previous plot must never show
     setView('check')
     panel.current?.scrollTo(0, 0)
@@ -105,9 +106,19 @@ export function ReportPage() {
       setCheck({ at: 'error', message: 'This plot is outside the covered area. Draw it inside the Galați pilot area (the clear part of the map).' })
       return
     }
+    const ha = areaHa(p.coordinates[0])
+    if (ha > 1000 && !confirmed) {
+      map.current?.setTool(null) // asking only: the plot is visible and stays editable
+      setTool(null)
+      setCheck({ at: 'confirm', ha })
+      return
+    }
+    map.current?.setTool(null) // leave Edit/Draw: the plot is locked while the check runs
+    setTool(null)
     setCheck({ at: 'loading' })
     const ac = (running.current = new AbortController())
     const [r, where] = await Promise.all([getEvidence(p, ac.signal), placeName(p)])
+    if (running.current === ac) running.current = null
     if (ac.signal.aborted) return // cancelled: the plot is already back to "Check this plot"
     if (!r.ok) return setCheck({ at: 'error', message: r.message })
     const report: Report = { at: new Date().toISOString(), plot: p, data: r.data, place: where, mock: MOCK }
@@ -128,6 +139,7 @@ export function ReportPage() {
   function openReport(r: SavedReport) {
     running.current?.abort()
     map.current?.show(r.plot)
+    map.current?.setTool(null)
     setTool(null)
     setPlot(r.plot)
     showReport(r, true)
@@ -141,9 +153,9 @@ export function ReportPage() {
     setCheck({ at: 'idle' })
   }
 
-  // Esc also cancels a running check
+  // Esc also cancels a running check, or the question about a large plot
   useEffect(() => {
-    if (check.at !== 'loading') return
+    if (check.at !== 'loading' && check.at !== 'confirm') return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && cancel()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -184,8 +196,10 @@ export function ReportPage() {
   /** An example, recent or shared plot: show it on the map and check it */
   function showPlot(p: Polygon) {
     map.current?.show(p)
+    map.current?.setTool(null)
     setTool(null)
     setPlot(p)
+    history.replaceState(null, '', `#plot=${encodePlot(p)}`) // declining a large plot must not leave the previous report's link
     run(p)
   }
 
@@ -254,6 +268,7 @@ export function ReportPage() {
             <ToolRail
               tool={tool}
               hasPlot={plot !== null}
+              locked={check.at === 'loading'}
               recent={recent}
               onTool={pickTool}
               history={steps}
@@ -269,7 +284,7 @@ export function ReportPage() {
               ref={map}
               onReady={openShared}
               onFinish={(p) => (setPlot(p), setTool(null))}
-              onEdit={(p) => (setPlot(p), setCheck({ at: 'idle' }))}
+              onEdit={(p) => (running.current?.abort(), setPlot(p), setCheck({ at: 'idle' }))}
               onCheck={() => plot && run(plot)}
               onHistory={setSteps}
               onZoom={(z) => {
@@ -315,7 +330,7 @@ export function ReportPage() {
                   tool={tool}
                   zoomedIn={zoomedIn}
                   onDraw={() => pickTool('polygon')}
-                  onRun={() => plot && run(plot)}
+                  onRun={() => plot && run(plot, check.at === 'confirm')}
                   onSamples={() => setView('samples')}
                   onCancel={cancel}
                 />
@@ -365,6 +380,22 @@ function CheckPanel({ check, plot, tool, zoomedIn, onDraw, onRun, onSamples, onC
   )
 
   if (check.at === 'done') return <ReportView report={check.report} saved={check.saved} hint={hint} onRun={onRun} onDraw={onDraw} />
+
+  if (check.at === 'confirm')
+    return (
+      <div aria-live="polite">
+        <h1 className="text-[2.5rem] leading-[1.02] tracking-[-0.02em]">A large plot</h1>
+        <p className="mt-3 text-ink-soft">
+          This plot is {formatHa(check.ha)}. Checking a plot this large can take several minutes. Check anyway?
+        </p>
+        <div className="mt-6 flex gap-2.5">
+          <button type="button" autoFocus onClick={onRun} className="h-14 cursor-pointer rounded-lg border border-forest bg-forest px-6 text-[1.0625rem] font-medium text-on-dark hover:bg-forest-deep">
+            Check anyway
+          </button>
+          <button type="button" onClick={onCancel} className={`${outlineBtn} h-14`}>Cancel</button>
+        </div>
+      </div>
+    )
 
   if (check.at === 'loading')
     return (
