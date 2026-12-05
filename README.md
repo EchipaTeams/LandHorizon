@@ -24,6 +24,11 @@ uv run python pipeline/ground.py    # data/processed/ground.tif; needs the EGMS 
 uv run python pipeline/worldcover.py   # data/processed/worldcover.tif (~2 MB, public data, seconds); on the grid of flood_gfm.tif
 ```
 
+`POST /similar` also needs `data/processed/candidates.csv` (on the Drive too). It is built from the four COGs, so rebuild it after any of them changes:
+```
+uv run python pipeline/candidates.py   # the area in 200 m squares with their evidence (80,641 squares, 16 MB, ~7 min)
+```
+
 Then:
 ```
 uv sync

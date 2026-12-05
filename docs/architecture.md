@@ -121,8 +121,61 @@ Rules:
 - A plot with no data must come out as unknown, never as low or medium.
 - Contract changes need the lead's review, because they break the frontend.
 
+## Similar plots (`POST /similar`)
+**Added 5 Dec 2026, a contract addition:** `/evidence` doesn't change.
+- **What it does:** after a plot is checked, it lists other places in the area like it, for the pre-building pitch ("here are other candidates like this one").
+- **Request:** the same `Polygon` as `/evidence`.
+- **Response:** up to `SIMILAR_N` squares, nearest first, each with its evidence (`SimilarSquare` in `api/main.py`). An empty list is an answer, not an error.
+- **Opening a square:** a square's `polygon` opens as a full report through `POST /evidence`, like a drawn plot.
+
+**The candidates are squares, pre-scanned once.** There is no list of real plots (no cadastre), so `pipeline/candidates.py` cuts the area into squares and writes `data/processed/candidates.csv`.
+- **Grid:** 200 m squares (`SQUARE_M`) on the flood grid, 20 × 20 pixels each.
+- **Contents:** for each square, what `/evidence` would say. `/evidence`'s own rules are imported from `api/main.py` (`seen_pixels`, `terrain_of`, `ground_of` and the thresholds), not copied.
+- **Why pre-scan:** calling `/evidence` per square would take hours (~1.5 s each). The flood file is read one band at a time for all squares at once.
+- **Cost:** the whole area is 80,641 squares, 16.0 MB, built in 6.7 min on a laptop (5 Dec 2026). /similar loads it once, then answers in ~1.3–2.4 s, almost all of it reading the plot itself as /evidence does.
+- **Each square is drawn 1 m (0.1 px) inside its cell.**
+  - **Why:** `/evidence` counts every pixel a plot touches. After the round trip to lon/lat, an edge lying exactly on a pixel border can touch the next row.
+  - **Result:** inset, a square opened as a report reads the same 400 pixels as the pre-scan.
+  - **Check:** `--check N` compares N random squares with `/evidence`'s functions. 5 Dec: 150 of 150 identical on a test area, and 300 of 300 on the whole area.
+- **Edges:** squares not wholly inside every layer are left out, as `/evidence` would refuse them.
+
+**200 m and 5 results are provisional** (Sara, 5 Dec 2026; the lead to confirm).
+- **200 m (4 ha):** within the test plots' range (under 1 ha to 7.5 ha). 500 m (25 ha) would be larger than any test plot and would mix a riverbank and higher ground in one answer.
+- **5 results:** they fit the report column without scrolling.
+- **Size isn't matched:** every square is 4 ha. Similar plots don't need the same size.
+
+**What "similar" means: option (b), "like this plot, but with better evidence"** (Sara, 5 Dec 2026; the task's recommendation, the lead to confirm). It is a filter on top of option (a):
+- **(a) the same profile** compares the plot and a square on `FEATURES`:
+  - median HAND
+  - log(1 + flood dates)
+  - flooded share
+  - permanent-water share
+  - cropland share
+  - ground velocity
+- **(b) better evidence:** keeps only squares with:
+  - flood measured with no flood date
+  - terrain measured and higher than the plot's
+  - the same main WorldCover class
+- **Order: only what should stay like the plot** (`RANKED`: permanent-water share, cropland share, ground velocity).
+  - Each feature is divided by its standard deviation over all squares. Ties go to the square nearest the plot.
+  - **Why not all of `FEATURES`** (Sara, 5 Dec 2026, before any merge): height and flood are what (b) asks to be *better*. Ranking on them put first the squares closest to a flooded plot's flood numbers, i.e. the ones *almost* flagged.
+  - **Example, `polder-1`:** ranked on all of `FEATURES`, the top 5 had 8–10 % of their pixels seen wet (under the date rule) and were 29–43 km away. Ranked on `RANKED`, 0–4 % and 2–2.5 km away.
+  - **Cost:** an exact cropland-share match wins over distance. `flood-pechea-1` (18 % cropland) gets squares at exactly 18 %, 14–41 km away.
+- **"Higher" means any amount higher:** a top square is often only 0.1–0.5 m higher, still under `LOW_HAND_M`, so its terrain is still flagged. A minimum margin (e.g. 1 m) is the lead's call.
+- **The plot's own location:** squares whose lon/lat box overlaps the plot's are left out.
+
+**Unknown matches only unknown.** A square qualifies only if each feature is known where the plot's is known and unknown where the plot's is unknown.
+- A square with unknown flood is never "no flood date". `n_flood_dates` and `flooded_fraction` are `null` when flood is unknown, never 0.
+- A plot with ground unknown (most farmland) only gets squares with ground unknown.
+- A plot with flood or terrain unknown gets no squares: (b) needs both measured, and the rule forbids matching unknown to measured.
+
+**Not deployed yet:** the Caddyfile forwards only `/evidence`, `/docs` and `/openapi.json`. Going live needs:
+- a rate-limited `handle /similar` in the Caddyfile
+- `candidates.csv` in the server's data folder
+- a `/similar` rewrite in the website's `vercel.json`
+
 ## Data and updates
-- `data/raw/` and `data/processed/` are gitignored. The COGs the API reads (`hand.tif`, `flood_gfm.tif`, `ground.tif`, `worldcover.tif`) are shared on the **team Drive**: copy them into `data/processed/`. The API answers 503 while one is missing, so this is the first step after cloning (README, *Run it*). It matters most for `ground.tif`: EGMS needs a login and can't be scripted. `worldcover.tif` (public data, a few seconds to build, ~2 MB) is rebuilt with `pipeline/worldcover.py` whenever the flood grid changes.
+- `data/raw/` and `data/processed/` are gitignored. The COGs the API reads (`hand.tif`, `flood_gfm.tif`, `ground.tif`, `worldcover.tif`) are shared on the **team Drive**: copy them into `data/processed/`. The API answers 503 while one is missing, so this is the first step after cloning (README, *Run it*). It matters most for `ground.tif`: EGMS needs a login and can't be scripted. `worldcover.tif` (public data, a few seconds to build, ~2 MB) is rebuilt with `pipeline/worldcover.py` whenever the flood grid changes. `candidates.csv` (for `/similar`) is on the Drive too; rebuild it with `pipeline/candidates.py` whenever any of the four COGs or a rule in `api/main.py` changes. `/similar` answers 503 without it.
 - `data/sample/` is committed (small files only): the 29 test plots. `api/test_main.py` builds its own tiny rasters, so `uv run pytest` passes on a clean clone; `api/test_plots.py` is skipped until the four COGs are in place.
 - The deployed server reads COGs from a Docker volume: `docker-compose.yml` mounts a folder holding the four COGs read-only into the API container (`DATA_DIR`, and `FLOOD_FILE` for the flood file's name, in `.env`). They are never in the image or in git, so a new `flood_gfm.tif` is a file swap and a restart, not a rebuild (README, *Deploy*).
 - **For the demo the data is frozen**, so validation and pitch numbers stay fixed. The pipeline stays one re-runnable command with a date range.
@@ -150,7 +203,7 @@ Rules:
 ```
 LandHorizon/
 ├── api/                         backend: FastAPI
-│   ├── main.py                  evidence contract (Pydantic) + POST /evidence; TiTiler mounts here later
+│   ├── main.py                  evidence contract (Pydantic) + POST /evidence and POST /similar; TiTiler mounts here later
 │   ├── test_main.py             tests
 │   └── test_plots.py            the 29 test plots against the real layers (skipped without all four); prints the data-test table
 ├── pipeline/                    batch jobs, run ahead of time, never while a user waits
@@ -165,13 +218,14 @@ LandHorizon/
 │   ├── hand.py                  HAND for the AOI → data/processed/hand.tif
 │   ├── ground.py                EGMS Ortho U CSVs → data/processed/ground.tif
 │   ├── worldcover.py            ESA WorldCover 2021 cut to the flood grid → data/processed/worldcover.tif
+│   ├── candidates.py            the area in 200 m squares with their evidence, for /similar → data/processed/candidates.csv
 │   └── test_worldcover.py       tests for the WorldCover cut
 ├── web/                         frontend decisions; the code is in EchipaTeams/demo-repository (React + TypeScript + Vite + Tailwind + MapLibre)
 │   └── README.md                frontend decisions, generated types and mock, how the website talks to the API
 ├── data/                        gitignored, except sample/
 │   ├── raw/                     manual downloads (EGMS)
 │   │   └── reference/           flood outlines for validation (EMSR758, EMSR293, PAZ)
-│   ├── processed/               COGs the API reads (hand.tif, flood_gfm.tif, ground.tif, worldcover.tif), copied from the team Drive
+│   ├── processed/               COGs the API reads (hand.tif, flood_gfm.tif, ground.tif, worldcover.tif) and candidates.csv, copied from the team Drive
 │   └── sample/                  small files, committed: plots.geojson (the 29 test plots); small COGs (planned)
 ├── docs/
 │   ├── architecture.md          this file

@@ -1,5 +1,9 @@
+import csv
+import json
 import math
+import sys
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -8,6 +12,9 @@ from fastapi.testclient import TestClient
 from rasterio.transform import from_origin
 
 import main
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
+import candidates  # noqa: E402
 
 client = TestClient(main.app)
 # Every test raster: 10x10 px of 0.001° over lon 28.00–28.01, lat 45.40–45.41.
@@ -315,3 +322,89 @@ def test_judge():
     assert main.judge(unseen, high).status == main.judge(dry, nothing).status == "incomplete"
     # A hand-built unknown terrain with a stale height is still incomplete: status decides, not hand_m.
     assert main.judge(dry, main.Terrain(status="unknown", hand_m=13.7)).status == "incomplete"
+
+
+# --- Similar plots ------------------------------------------------------------------------------------------------
+
+def candidate(id, lon, **changes):
+    """A pre-scanned square like the one /similar wants for LEFT (cropland, no flood date, higher ground, ground
+    measured), with changes. LEFT: flood measured (1 date, all flooded), HAND 2 m, ground -3.2 mm/yr, all cropland."""
+    row = dict(id=id, ring=json.dumps(square(lon, 45.5)["coordinates"][0]), observed_fraction=1.0, water_fraction=0.0,
+               flood_status="measured", n_passes=3, n_flood_dates=0, flooded_fraction=0.0, terrain_status="measured",
+               hand_m=3.0, ground_status="measured", velocity_mm_yr=-3.0, n_cells=4, land_cover=40, cropland_share=1.0)
+    return {**row, **changes}
+
+
+@pytest.fixture
+def squares(layers, monkeypatch):
+    rows = [
+        candidate("best", 28.1),
+        candidate("near-twin", 28.05),  # the same profile as "best", nearer the plot: first on the tie
+        candidate("higher", 28.2, hand_m=9.0),  # qualifies too: height doesn't decide the order, the map does
+        candidate("almost-flagged", 28.15, flooded_fraction=0.04),  # wet pixels under the date rule: no say in the order
+        candidate("less-cropland", 28.06, cropland_share=0.5),  # nearer, but less like the plot's land
+        candidate("flood-unknown", 28.3, flood_status="unknown", observed_fraction=0.2, n_flood_dates="",
+                  flooded_fraction=""),  # unknown flood is never "no flood date"
+        candidate("ground-unknown", 28.4, ground_status="unknown", velocity_mm_yr="", n_cells=0),
+        candidate("lower", 28.5, hand_m=1.0),
+        candidate("flooded", 28.6, n_flood_dates=2, flooded_fraction=0.3),
+        candidate("trees", 28.7, land_cover=10, cropland_share=0.0),
+        {**candidate("itself", 0), "ring": json.dumps(square(28.0012, 45.4012, d=0.0005)["coordinates"][0])},
+    ]
+    path = layers / "candidates.csv"
+    with path.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    monkeypatch.setattr(main, "CANDIDATES_PATH", path)
+    return path
+
+
+def ids(plot):
+    r = client.post("/similar", json=plot)
+    assert r.status_code == 200, r.text
+    return [s["id"] for s in r.json()]
+
+
+def test_similar(squares, monkeypatch):
+    # Option (b): only squares with flood measured and no date, higher ground, the same land cover. Ordered by land
+    # cover, water and ground (all the same here but "less-cropland"), then the nearest first.
+    assert ids(LEFT) == ["near-twin", "best", "almost-flagged", "higher", "less-cropland"]
+    best = client.post("/similar", json=LEFT).json()[1]
+    assert best["flood"] == {"status": "measured", "observed_fraction": 1.0, "water_fraction": 0.0, "n_passes": 3,
+                             "n_flood_dates": 0, "flooded_fraction": 0.0}
+    assert best["terrain"] == {"status": "measured", "hand_m": 3.0}
+    assert best["ground"] == {"status": "measured", "velocity_mm_yr": -3.0, "n_cells": 4, "release": "2020-2025"}
+    assert best["land_cover"] == {"main": "cropland", "cropland_share": 1.0}
+    assert best["area_ha"] > 0 and best["distance"] > 0
+    # The square's polygon opens as a report like any drawn plot (here outside the test rasters, so 422).
+    assert client.post("/evidence", json=best["polygon"]).status_code == 422
+
+    monkeypatch.setattr(main, "SIMILAR_N", 1)
+    assert ids(LEFT) == ["near-twin"]
+
+
+def test_similar_unknown_matches_only_unknown(squares):
+    # A small plot with no EGMS cell centre inside: ground unknown, so only the ground-unknown square matches.
+    assert ids(square(28.0011, 45.4011, d=0.0003)) == ["ground-unknown"]
+    # A plot no pass could see (and with no HAND or land cover data): nothing matches, never a measured square.
+    assert ids(RIGHT) == []
+
+
+def test_similar_without_candidates_is_503(layers, monkeypatch):
+    monkeypatch.setattr(main, "CANDIDATES_PATH", layers / "missing.csv")
+    assert client.post("/similar", json=LEFT).status_code == 503
+
+
+def test_prescan_agrees_with_evidence(layers, monkeypatch):
+    """pipeline/candidates.py on the test layers: every square says what /evidence says for it."""
+    monkeypatch.setattr(candidates, "SQUARE_M", 0.005)  # 5x5 px squares on the 0.001° test grid: 2x2 of them
+    out = layers / "candidates.csv"
+    assert candidates.scan(out=out) == 4
+    assert candidates.check(4, out) == 0
+    rows = {r["id"]: r for r in csv.DictReader(out.open())}
+    # Top left: seen, wet on 14 Sept. Bottom left: the 21 Sept pixel is 1 of 25 (4 %), under the 5 % rule.
+    assert (rows["0-0"]["n_flood_dates"], rows["1-0"]["n_flood_dates"]) == ("1", "1")
+    assert rows["0-1"]["flood_status"] == "unknown" and rows["0-1"]["n_flood_dates"] == ""  # never 0
+    # Bottom left holds the 4 EGMS cells with data, but 25 cells have their centre inside: 4 of 25 is under the share.
+    assert (rows["1-0"]["ground_status"], rows["1-0"]["n_cells"], rows["0-0"]["n_cells"]) == ("unknown", "4", "0")
