@@ -15,6 +15,7 @@ gee-key.json
 # Frontend
 node_modules/
 dist/
+*.tsbuildinfo
 .vite/
 
 # Data: big files live outside git
