@@ -326,7 +326,7 @@ wheels = [
 
 [[package]]
 name = "earthengine-api"
-version = "1.7.51"
+version = "1.7.55"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "google-api-python-client" },
@@ -336,9 +336,9 @@ dependencies = [
     { name = "httplib2" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7b/34/bbd43a66f58abe32a6c8b8ac458b0c9723d5c3753ac212f20742ead42fb3/earthengine_api-1.7.51.tar.gz", hash = "sha256:693c1801071cc9e8dc12a24f504d39220fe2c8f0c9133c53312fdc9080bdd504", size = 437774, upload-time = "2026-11-02T18:42:55.906Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c2/08/aff0d415793d1e21f4b2381c58c97454e490e46403be9417144d861c3346/earthengine_api-1.7.55.tar.gz", hash = "sha256:6230149ab794deb8e7ff03f54fc3093af9c010c1f015f996298b08e127fc5c7c", size = 438020, upload-time = "2026-12-02T20:35:56.083Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b1/ac/971422cc2efe3b35f80a6aa9ce93026e98d384476331926bd56483dbc291/earthengine_api-1.7.51-py3-none-any.whl", hash = "sha256:95941824ac2d48497382a077dfc2437a3a0de915be5ccd10ce48c87da6ed920b", size = 484898, upload-time = "2026-11-02T18:42:53.871Z" },
+    { url = "https://files.pythonhosted.org/packages/01/b6/a4c61cfb005f485c7c4ebbad3821143e3002572498af49fb046582be3e65/earthengine_api-1.7.55-py3-none-any.whl", hash = "sha256:cbfe9a8725cf69ff669ff124e8b8d81ad1a684b10d0c0005505ef7778edfa3a7", size = 485242, upload-time = "2026-12-02T20:35:54.232Z" },
 ]
 
 [[package]]
@@ -829,7 +829,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "earthengine-api", specifier = ">=1.7.51" },
+    { name = "earthengine-api", specifier = ">=1.7.55" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.165.0" },
     { name = "numpy", specifier = ">=2.5.4" },
     { name = "pydantic", specifier = ">=2.14.3" },
