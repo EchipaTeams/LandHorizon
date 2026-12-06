@@ -58,6 +58,6 @@ Needs Node 22 or newer. From this folder (`web/`):
 npm install
 API_URL=http://127.0.0.1:8000 npm run dev
 ```
-The site runs at `http://localhost:5173` (landing page), `/report` (plot page) and `/login` (demo login). The dev server forwards `/evidence` to `API_URL`; without it, to the deployed API at `https://api.landhorizon.eu`.
+The site runs at `http://localhost:5173` (landing page), `/report` (plot page) and `/login` (demo login). The dev server forwards `/evidence` and `/similar` to `API_URL`; without it, to the deployed API at `https://api.landhorizon.eu`.
 
 Optional settings go in `web/.env.local` (gitignored); `.env.example` lists them. `VITE_MOCK=1` runs with no API at all: the backend's sample answer, with a red MOCK label on every view and on the PDF.

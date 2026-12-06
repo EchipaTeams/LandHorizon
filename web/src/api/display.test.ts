@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 // @ts-expect-error TS2307
 import assert from 'node:assert/strict'
-import { flood, floodGrid, isEvidence, meaning, terrain, type Evidence } from './display.ts'
+import { flood, floodGrid, formatKm, groundNote, heightGain, isEvidence, isSquares, meaning, noSimilar, squareAnswers, terrain, type Evidence, type Square } from './display.ts'
 
 const ok = { status: 'not_flagged' as const, reasons: ['the plot lies a median 4 m above the nearest drainage, over 2 m'] }
 const ev = (f: Partial<Evidence['flood']> = {}, hand: number | null = 4, terrainVerdict: Evidence['overall']['terrain'] = ok): Evidence => ({
@@ -98,4 +98,49 @@ test('isEvidence: old reports load; a malformed overall or water_fraction is ref
   assert.ok(!isEvidence({ ...good, overall: { ...good.overall, reasons: [1] } }))
   assert.ok(!isEvidence({ ...good, overall: { ...good.overall, terrain: { status: 'flagged' } } }))
   assert.ok(!isEvidence({ ...good, flood: { ...good.flood, water_fraction: 'x' } }))
+})
+
+const ring = [[28, 45.5], [28.0026, 45.5], [28.0026, 45.5018], [28, 45.5018], [28, 45.5]]
+const sq = (changes: Partial<Square> = {}): Square => ({
+  id: '1-1', polygon: { type: 'Polygon', coordinates: [ring] }, area_ha: 4, distance: 0.1,
+  flood: { status: 'measured', observed_fraction: 1, water_fraction: 0, n_passes: 300, n_flood_dates: 0, flooded_fraction: 0 },
+  terrain: { status: 'measured', hand_m: 6.2 },
+  ground: { status: 'unknown', velocity_mm_yr: null, n_cells: 0, release: '2020-2025' },
+  land_cover: { main: 'cropland', cropland_share: 0.9 },
+  ...changes,
+}) as Square
+
+test('similar: a square keeps Unknown as Unknown, never a value', () => {
+  const [f, h, g] = squareAnswers(sq())
+  assert.deepEqual([f.value, h.value], ['No water seen', '6.2 m'])
+  assert.deepEqual([g.value, g.unknown], ['Unknown', true])
+  const blind = squareAnswers(sq({ flood: { ...sq().flood, status: 'unknown', flooded_fraction: null, n_flood_dates: null } }))
+  assert.equal(blind[0].value, 'Unknown')
+  assert.equal(squareAnswers(sq({ flood: { ...sq().flood, flooded_fraction: 0.04 } }))[0].value, 'Small patches (4%)')
+})
+
+test('similar: an empty list is explained by an unknown answer of the plot', () => {
+  assert.match(noSimilar(ev({ status: 'unknown', flooded_fraction: null })), /Better plots need this plot's flood history and height/)
+  assert.match(noSimilar(ev({}, null)), /need this plot's flood history and height/)
+  assert.match(noSimilar(ev()), /No better plot within 10 km/)
+  assert.match(noSimilar({ ...ev(), plot: { area_ha: 120, n_pixels: 1 } }), /100 ha or more are too large/)
+})
+
+test('similar: the API distance as the card shows it', () => {
+  assert.equal(formatKm(2.345), '2.3 km')
+  assert.equal(formatKm(14.6), '15 km')
+})
+
+test('similar: the answer is checked before it is shown', () => {
+  assert.ok(isSquares([sq()]))
+  assert.ok(isSquares([]))
+  assert.ok(!isSquares([{ ...sq(), polygon: null }]))
+  assert.ok(!isSquares({ detail: 'x' }))
+})
+
+test('similar: the height a square adds over the plot', () => {
+  assert.equal(heightGain(sq(), 4), '2.2 m higher')
+  assert.equal(heightGain(sq(), 6.18), 'slightly higher')
+  assert.equal(heightGain(sq(), null), null)
+  assert.match(groundNote(5, 5), /^Ground movement: unknown for all 5\..*not the same as stable ground/)
 })

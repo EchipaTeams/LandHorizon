@@ -10,10 +10,10 @@ const cleanUrls = (req: { url?: string }, _res: unknown, next: () => void) => {
 }
 
 export default defineConfig(({ mode }) => {
-  // Where /evidence goes in dev: the deployed API, or API_URL (command line or .env.local), e.g. a backend on this machine:
+  // Where /evidence and /similar go in dev: the deployed API, or API_URL (command line or .env.local), e.g. a backend on this machine:
   // API_URL=http://127.0.0.1:8000 npm run dev
   const api = loadEnv(mode, '.', '').API_URL || 'https://api.landhorizon.eu'
-  if (mode === 'development') console.log(`  /evidence -> ${api}`)
+  if (mode === 'development') console.log(`  /evidence, /similar -> ${api}`)
   return {
     plugins: [
       react(),
@@ -30,6 +30,6 @@ export default defineConfig(({ mode }) => {
     },
     worker: { format: 'es' }, // MapLibre's worker is an ES module
     // Same-origin /evidence: forwarded in dev (above); in production vercel.json rewrites it
-    server: { proxy: { '/evidence': { target: api, changeOrigin: true } } },
+    server: { proxy: { '/evidence': { target: api, changeOrigin: true }, '/similar': { target: api, changeOrigin: true } } },
   }
 })

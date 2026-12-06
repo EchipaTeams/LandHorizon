@@ -16,7 +16,7 @@ import {
 } from 'terra-draw'
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
 import { ArrowUpRight } from '@phosphor-icons/react'
-import { AREA_BBOX, areaHa, formatHa, insideArea, type Polygon } from '../api/display'
+import { AREA_BBOX, areaHa, centre, formatHa, insideArea, type Polygon, type Square } from '../api/display'
 
 setWorkerUrl(workerUrl)
 
@@ -52,6 +52,8 @@ export type PlotMapHandle = {
   fitBounds(bbox: [number, number, number, number]): void
   setLayer(layer: Layer): void
   snapshot(plot: Polygon): Promise<string>
+  /** Frames the plot and every similar square together */
+  frameSquares(): void
 }
 
 const lime = '#c5f54a'
@@ -60,6 +62,8 @@ const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf'
 // Dot + survey line + the widest label, plus a margin: room the callout needs to the right of the plot
 const LABEL_W = 310
 const shapeStyles = { fillColor: lime, fillOpacity: 0.18, outlineColor: lime, outlineWidth: 2.5 } as const
+const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+const hovered = (yes: unknown, no: unknown) => ['case', ['boolean', ['feature-state', 'hover'], false], yes, no] as never
 
 export function PlotMap({
   ref,
@@ -70,6 +74,10 @@ export function PlotMap({
   onHistory,
   onZoom,
   canCheck,
+  squares,
+  highlight,
+  onSquare,
+  plotLabel = 'Your plot',
 }: {
   ref: Ref<PlotMapHandle>
   onReady: () => void
@@ -81,6 +89,13 @@ export function PlotMap({
   /** After every zoom: lets the panel tick "Find your land" only at field level */
   onZoom: (zoom: number) => void
   canCheck: boolean
+  /** Similar plots: drawn as white dashed squares with a numbered pin, never like the lime plot */
+  squares: Square[]
+  /** The square whose card is hovered in the list */
+  highlight: string | null
+  onSquare: (square: Square) => void
+  /** The callout's name for the plot on the map: "Better plot 2" when one of the better plots is open */
+  plotLabel?: string
 }) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<MapLibre>(null)
@@ -101,6 +116,9 @@ export function PlotMap({
   const lastRing = useRef<number[][] | null>(null)
   // Bumped when a plot is finished or shown, so its callout draws itself once (not on every edit drag)
   const [drawn, setDrawn] = useState(0)
+  // The map's click handler is registered once: it reads the latest squares and callback from here
+  const latest = useRef({ squares, onSquare })
+  useEffect(() => void (latest.current = { squares, onSquare }))
 
   // Survey callout (like the landing hero): starts on the plot's east-most corner and runs right. When that would run
   // off the map's right edge it starts on the west-most corner and runs left instead, so it is never cut off.
@@ -132,6 +150,9 @@ export function PlotMap({
         sources: {
           // Notes are map layers (not HTML), so they end up in the PDF snapshot too
           notes: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+          // Similar plots: the squares, and a point in each for its numbered pin (feature id = its number)
+          similar: { type: 'geojson', data: empty },
+          'similar-pins': { type: 'geojson', data: empty },
           // Esri has no imagery at z19 over Galați (grey tiles); MapLibre stretches z18 instead
           imagery: { type: 'raster', tiles: [IMAGERY], tileSize: 256, maxzoom: 18, attribution: 'Powered by Esri | Imagery: Esri, Maxar, Earthstar Geographics' },
           // A world-sized ring with the pilot area cut out: dims everything we don't cover
@@ -144,6 +165,21 @@ export function PlotMap({
           { id: 'imagery', type: 'raster', source: 'imagery' },
           { id: 'outside', type: 'fill', source: 'area', paint: { 'fill-color': '#082019', 'fill-opacity': 0.5 } },
           { id: 'edge', type: 'line', source: 'area', paint: { 'line-color': lime, 'line-width': 2, 'line-dasharray': [1, 2] } },
+          { id: 'similar-fill', type: 'fill', source: 'similar', paint: { 'fill-color': '#ffffff', 'fill-opacity': hovered(0.3, 0.1) } },
+          { id: 'similar-line', type: 'line', source: 'similar', paint: { 'line-color': '#ffffff', 'line-width': hovered(3, 2), 'line-dasharray': [2, 1.5] } },
+          {
+            id: 'similar-pin',
+            type: 'circle',
+            source: 'similar-pins',
+            paint: { 'circle-radius': hovered(13, 11), 'circle-color': hovered('#082019', '#faf8f2'), 'circle-stroke-color': '#082019', 'circle-stroke-width': 1.5 },
+          },
+          {
+            id: 'similar-num',
+            type: 'symbol',
+            source: 'similar-pins',
+            layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-allow-overlap': true, 'text-ignore-placement': true },
+            paint: { 'text-color': hovered('#eef2ea', '#082019') }, // hovered or open: dark pin, never the plot's lime
+          },
           { id: 'note-dots', type: 'circle', source: 'notes', paint: { 'circle-radius': 4, 'circle-color': lime, 'circle-stroke-color': '#082019', 'circle-stroke-width': 1.5 } },
           {
             id: 'note-text',
@@ -234,6 +270,15 @@ export function PlotMap({
       setTimeout(() => input.focus())
     })
     clearNotes.current = () => ((notes.current = []), showNotes())
+    // A similar square opens as its own report (not while a tool is in use: then the click belongs to the tool)
+    const squareLayers = ['similar-fill', 'similar-pin', 'similar-num']
+    m.on('click', squareLayers, (e) => {
+      const n = Number(e.features?.[0]?.id)
+      const square = latest.current.squares[n - 1]
+      if (!tool.current && square) latest.current.onSquare(square)
+    })
+    m.on('mouseenter', squareLayers, () => void (tool.current || (m.getCanvas().style.cursor = 'pointer')))
+    m.on('mouseleave', squareLayers, () => void (tool.current || (m.getCanvas().style.cursor = '')))
     td.on('change', () => {
       const mode = td.getMode()
       if (mode === 'static') return
@@ -261,6 +306,42 @@ export function PlotMap({
     // Mount once; onFinish only calls setState-based code, so the first one stays correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  function frame() {
+    const squares = latest.current.squares
+    if (!squares.length) return
+    const pts = [...(lastRing.current ?? []), ...squares.flatMap((sq) => sq.polygon.coordinates[0])]
+    const lons = pts.map((p) => p[0])
+    const lats = pts.map((p) => p[1])
+    map.current!.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: { top: 120, bottom: 70, left: 130, right: 130 }, maxZoom: 16 })
+  }
+
+  // Similar plots arrive (or go): draw them, then frame the plot and every square together
+  useEffect(() => {
+    const m = map.current!
+    const draw = () => {
+      ;(m.getSource('similar') as GeoJSONSource).setData({
+        type: 'FeatureCollection',
+        features: squares.map((sq, i) => ({ type: 'Feature', id: i + 1, geometry: sq.polygon, properties: {} })),
+      })
+      ;(m.getSource('similar-pins') as GeoJSONSource).setData({
+        type: 'FeatureCollection',
+        features: squares.map((sq, i) => ({ type: 'Feature', id: i + 1, geometry: { type: 'Point', coordinates: centre(sq.polygon.coordinates[0]) }, properties: { n: String(i + 1) } })),
+      })
+      frame()
+    }
+    if (m.getSource('similar')) draw()
+    else m.once('load', draw)
+  }, [squares])
+
+  // A hovered card lights up its square and pin
+  useEffect(() => {
+    const m = map.current!
+    if (!m.getSource('similar')) return
+    squares.forEach((sq, i) => {
+      for (const source of ['similar', 'similar-pins']) m.setFeatureState({ source, id: i + 1 }, { hover: sq.id === highlight })
+    })
+  }, [squares, highlight])
 
   useImperativeHandle(ref, () => ({
     setTool(t) {
@@ -331,6 +412,7 @@ export function PlotMap({
     fitBounds(bbox) {
       map.current!.fitBounds(bbox, { padding: 80, maxZoom: 16 })
     },
+    frameSquares: frame,
     async snapshot(plot) {
       const m = map.current!
       // Frame the plot and every note, so the notes end up in the PDF too
@@ -373,7 +455,7 @@ export function PlotMap({
             </span>
             <span className={`dots-x w-12 shrink-0 text-white/80 ${area.done ? 'lh-draw' : ''}`} style={area.flip ? { transformOrigin: 'right center' } : undefined} />
             <div style={{ '--d': '160ms', '--y': '6px' } as CSSProperties} className={`${area.done ? 'lh-in' : ''} max-w-[230px] rounded-[10px] border border-forest/10 bg-paper/95 px-3.5 py-2.5 text-forest shadow-[0_8px_30px_-12px_rgba(8,32,25,0.45)]`}>
-              <p className="text-[0.75rem] text-ink-mute">{area.done ? 'Your plot' : 'Drawing…'}</p>
+              <p className="text-[0.75rem] text-ink-mute">{area.done ? plotLabel : 'Drawing…'}</p>
               <p className="tabular font-display text-[1.5rem] leading-tight">{formatHa(area.ha)}</p>
               {/* Problems show right here, before anyone presses Check */}
               {area.done && !area.inside && (
