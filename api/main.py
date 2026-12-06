@@ -3,8 +3,12 @@
 /evidence returns, for the plot: real terrain (HAND), real flood history (Copernicus GFM) with the cropland
 share of each flood date's wet pixels (ESA WorldCover), real ground motion (EGMS) and the plot's real size.
 overall judges flood and terrain (flagged, not_flagged or incomplete, with reasons); ground stays out of it.
+location gives the straight-line distance to the nearest town, road, railway, station, power line and food shop
+(OpenStreetMap), with a residential and an industrial verdict; it stays out of overall too.
 """
+import json
 import os
+from functools import lru_cache
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
@@ -12,6 +16,8 @@ from typing import Annotated, Literal
 import numpy as np
 import rasterio
 from fastapi import FastAPI, HTTPException
+from shapely import STRtree
+from shapely.geometry import shape
 from pydantic import BaseModel, Field
 from rasterio.features import bounds
 from rasterio.mask import raster_geometry_mask
@@ -23,6 +29,7 @@ HAND_PATH = Path(os.environ.get("HAND_PATH", PROCESSED / "hand.tif"))
 FLOOD_PATH = Path(os.environ.get("FLOOD_PATH", PROCESSED / "flood_gfm.tif"))  # from pipeline/flood_gfm.py
 GROUND_PATH = Path(os.environ.get("GROUND_PATH", PROCESSED / "ground.tif"))  # from pipeline/ground.py
 WORLDCOVER_PATH = Path(os.environ.get("WORLDCOVER_PATH", PROCESSED / "worldcover.tif"))  # from pipeline/worldcover.py
+LOCATION_PATH = Path(os.environ.get("LOCATION_PATH", PROCESSED / "location.json"))  # from pipeline/location.py
 CROPLAND = 40  # ESA WorldCover class code for cropland
 PERMANENT_WATER = 80  # WorldCover permanent water: masked out of the flood answer (GFM's own reference water isn't yet)
 # A pass counts as a flood date for the plot when it saw water on at least this share of the plot's
@@ -41,6 +48,22 @@ GROUND_MIN_SHARE = 0.5
 # limit as the HAND mask in our Earth Engine flood runs (docs/flood-validation.md; MERIT Hydro 90 m there, GLO-30 here);
 # set by the lead on 28 Nov 2026 (L7), kept by the team on 1 Dec 2026.
 LOW_HAND_M = 10.0
+# How far from the plot the nearest feature is searched. Equals the buffer pipeline/location.py downloads around the
+# AOI, so the AOI edge never cuts a search short: "none within" then means none mapped, never "not downloaded".
+# 50 km (lead, 5 Dec 2026: report the real distance and judge it): every plot in the AOI is under 39 km from a Romanian
+# town of 10,000+, so a town is always found and every threshold below can fire.
+SEARCH_KM = 50.0
+# Location thresholds in km, accepted by the lead on 5 Dec 2026 (starting values; the lead can change them).
+TOWN_MIN_POP = 10_000  # as in pipeline/location.py
+RESIDENTIAL_TOWN_MAX_KM = 25
+RESIDENTIAL_ROAD_MAX_KM = 3
+RESIDENTIAL_FOOD_MAX_KM = 5
+INDUSTRIAL_SETTLEMENT_MIN_KM = 0.5
+INDUSTRIAL_ROAD_MAX_KM = 5
+INDUSTRIAL_TOWN_MAX_KM = 30
+# A limit at or past SEARCH_KM could never be broken: beyond it a distance is None (incomplete), never "over".
+assert max(RESIDENTIAL_TOWN_MAX_KM, RESIDENTIAL_ROAD_MAX_KM, RESIDENTIAL_FOOD_MAX_KM, INDUSTRIAL_ROAD_MAX_KM,
+           INDUSTRIAL_TOWN_MAX_KM) < SEARCH_KM
 
 Status = Literal["measured", "unknown"]
 Flag = Literal["flagged", "not_flagged", "incomplete"]  # incomplete: a core layer is unknown, never a low risk
@@ -95,12 +118,30 @@ class Overall(BaseModel):
     terrain: Verdict
 
 
+KINDS = ("town", "settlement", "main_road", "railway", "station", "power_line", "food")
+
+
+class Nearest(BaseModel):
+    kind: Literal["town", "settlement", "main_road", "railway", "station", "power_line", "food"]
+    name: str | None          # OSM name; None when the feature has none
+    distance_km: float | None  # straight line in EPSG:3035; None = none mapped within search_km, not a measured absence
+
+
+class Location(BaseModel):
+    search_km: float
+    osm_date: str | None      # date of the OpenStreetMap download
+    nearest: list[Nearest]    # always all seven kinds, in the order of KINDS
+    residential: Verdict
+    industrial: Verdict
+
+
 class Evidence(BaseModel):
     plot: Plot
     flood: Flood
     ground: Ground
     terrain: Terrain
     overall: Overall
+    location: Location
 
 
 def read_plot(path: Path, polygon: Polygon, missing_hint: str, all_touched: bool = True):
@@ -238,6 +279,42 @@ def plot(polygon: Polygon) -> Plot:
     return Plot(area_ha=round(area_m2 / 10_000, 2), n_pixels=int((~outside).sum()))
 
 
+@lru_cache(maxsize=2)
+def load_location(path: Path, mtime: float):
+    """(osm_date, {kind: (STRtree, names)}) of location.json; cached by path and mtime, so an edited file is re-read."""
+    try:  # a truncated or foreign file is a broken server (503), like a missing one
+        data = json.loads(path.read_text(encoding="utf-8"))
+        buffer_km, crs, osm_date = data["buffer_km"], data["crs"], data["osm_date"]
+        by_kind = {k: [] for k in KINDS}
+        for f in data["features"]:
+            by_kind[f["properties"]["kind"]].append((shape(f["geometry"]), f["properties"]["name"]))
+    except (ValueError, KeyError, TypeError) as e:
+        raise HTTPException(503, f"{path.name} is unreadable ({e!r}); rebuild it with pipeline/location.py")
+    if buffer_km < SEARCH_KM or crs != "EPSG:3035":  # else "none mapped" could be an AOI edge
+        raise HTTPException(503, f"{path.name} was built with a {buffer_km} km buffer in {crs}, "
+                                 f"not {SEARCH_KM:g} km in EPSG:3035; rebuild it with pipeline/location.py")
+    return osm_date, {k: (STRtree([g for g, _ in items]), [n for _, n in items])
+                              for k, items in by_kind.items() if items}
+
+
+def location(polygon: Polygon) -> Location:
+    """Distance from the plot to the nearest feature of each kind. None when nothing is mapped within SEARCH_KM."""
+    if not LOCATION_PATH.exists():
+        raise HTTPException(503, f"Layer missing at {LOCATION_PATH}; run pipeline/location.py")
+    osm_date, trees = load_location(LOCATION_PATH, LOCATION_PATH.stat().st_mtime)
+    plot_m = shape(transform_geom("EPSG:4326", "EPSG:3035", polygon.model_dump()))
+    nearest = []
+    for kind in KINDS:
+        found = None
+        if kind in trees:
+            tree, names = trees[kind]
+            i, d = tree.query_nearest(plot_m, max_distance=SEARCH_KM * 1000, return_distance=True, all_matches=False)
+            found = (names[i[0]], round(float(d[0]) / 1000, 1)) if len(i) else None  # touching or inside: 0.0
+        nearest.append(Nearest(kind=kind, name=found[0] if found else None, distance_km=found[1] if found else None))
+    return Location(search_km=SEARCH_KM, osm_date=osm_date, nearest=nearest,
+                    residential=judge_residential(nearest), industrial=judge_industrial(nearest))
+
+
 def day(d: date) -> str:
     return f"{d.day} {d:%B %Y}"
 
@@ -283,16 +360,62 @@ def judge(f: Flood, t: Terrain) -> Overall:
     return Overall(status=status, reasons=reasons, flood=verdicts[0], terrain=verdicts[1])
 
 
+# "centre": OSM maps a settlement as one point, so a plot inside a town can still be 1-2 km from its "nearest" one.
+LABELS = {"town": f"town of {TOWN_MIN_POP:,}+", "settlement": "village or town centre", "main_road": "main road",
+          "food": "food shop or market"}
+
+
+def judge_distances(nearest: list[Nearest], rules) -> Verdict:
+    """rules: (kind, limit_km, "max" | "min"). A missing distance makes it incomplete, even next to a broken rule."""
+    got = {n.kind: n for n in nearest}
+    missing = [LABELS[k] for k, _, _ in rules if got.get(k) is None or got[k].distance_km is None]
+    if missing:
+        return Verdict(status="incomplete", reasons=[
+            f"no {label} mapped within {SEARCH_KM:g} km (OpenStreetMap can be incomplete)" for label in missing])
+    flagged, fine = [], []
+    for kind, limit, side in rules:
+        n = got[kind]
+        broken = n.distance_km > limit if side == "max" else n.distance_km < limit
+        what = f"the nearest {LABELS[kind]}{f' ({n.name})' if n.name else ''}"
+        if n.distance_km == 0:
+            what += " touches or crosses the plot"
+        else:
+            what += f" is {n.distance_km} km away"
+        if broken:
+            flagged.append(f"{what}, {'over' if side == 'max' else 'under'} {limit:g} km")
+        else:
+            fine.append(what if n.distance_km == 0 else f"{what}, {'within' if side == 'max' else 'at least'} {limit:g} km")
+    return Verdict(status="flagged", reasons=flagged) if flagged else Verdict(status="not_flagged", reasons=fine)
+
+
+def judge_residential(nearest: list[Nearest]) -> Verdict:
+    """Flagged when the nearest town, main road or food shop is farther than its limit."""
+    return judge_distances(nearest, [("town", RESIDENTIAL_TOWN_MAX_KM, "max"), ("main_road", RESIDENTIAL_ROAD_MAX_KM, "max"),
+                                     ("food", RESIDENTIAL_FOOD_MAX_KM, "max")])
+
+
+def judge_industrial(nearest: list[Nearest]) -> Verdict:
+    """Flagged when homes are too close, or the nearest main road or town is too far."""
+    return judge_distances(nearest, [("settlement", INDUSTRIAL_SETTLEMENT_MIN_KM, "min"),
+                                     ("main_road", INDUSTRIAL_ROAD_MAX_KM, "max"), ("town", INDUSTRIAL_TOWN_MAX_KM, "max")])
+
+
 _flood = Flood(status="measured", observed_fraction=1.0, water_fraction=0.0, flood_dates=[date(2024, 9, 15)], n_passes=212,
                flooded_fraction=0.42, cropland_share=[0.6], algorithm_version="0.1",
                period_start=date(2024, 1, 1), period_end=date(2024, 12, 31))
 _terrain = Terrain(status="measured", hand_m=1.7)
+_nearest = [Nearest(kind=k, name=n, distance_km=d) for k, n, d in (
+    # food 6.2 km: residential flagged, industrial not, so the website's mock shows both kinds of verdict
+    ("town", "Galați", 12.4), ("settlement", "Vlădești", 1.8), ("main_road", None, 2.1), ("railway", None, 6.3),
+    ("station", "Tecuci", 14.0), ("power_line", None, 0.9), ("food", "Profi", 6.2))]
 MOCK = Evidence(
     plot=Plot(area_ha=0.8, n_pixels=80),
     flood=_flood,
     ground=Ground(status="unknown", velocity_mm_yr=None, n_cells=0, release="2019-2023"),
     terrain=_terrain,
     overall=judge(_flood, _terrain),  # the same judge as the API, so the exported mock JSON is consistent
+    location=Location(search_km=SEARCH_KM, osm_date="2026-12-01", nearest=_nearest,
+                      residential=judge_residential(_nearest), industrial=judge_industrial(_nearest)),
 )
 
 
@@ -300,4 +423,5 @@ MOCK = Evidence(
 def evidence(polygon: Polygon) -> Evidence:
     # Everything is read under the plot; overall is judged from its flood and terrain.
     layers = {"terrain": terrain(polygon), "flood": flood(polygon), "ground": ground(polygon)}
-    return Evidence(**layers, plot=plot(polygon), overall=judge(layers["flood"], layers["terrain"]))
+    return Evidence(**layers, plot=plot(polygon), overall=judge(layers["flood"], layers["terrain"]),
+                    location=location(polygon))

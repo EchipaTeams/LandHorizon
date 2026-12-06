@@ -16,12 +16,13 @@ Full tree: [docs/architecture.md](docs/architecture.md#repository-layout).
 ## Run it
 Needs Python 3.14 and [uv](https://docs.astral.sh/uv/).
 
-The API reads four COGs from `data/processed/` and answers 503 while one is missing. The quickest way to get them is to copy `hand.tif`, `flood_gfm.tif`, `ground.tif` and `worldcover.tif` from the team Drive into `data/processed/` (ask the team for access). Or build them yourself:
+The API reads four COGs and `location.json` from `data/processed/` and answers 503 while one is missing. The quickest way to get them is to copy `hand.tif`, `flood_gfm.tif`, `ground.tif`, `worldcover.tif` and `location.json` from the team Drive into `data/processed/` (ask the team for access). Or build them yourself:
 ```
 uv run python pipeline/hand.py      # data/processed/hand.tif (~20 MB, public data)
 uv run python pipeline/flood_gfm.py 2015-01-01 2025-05-01   # data/processed/flood_gfm.tif, 2015 – 13 Apr 2025 (public data, no account, ~1¼ h with 8 parallel reads, ~8 GB of memory: lower `WORKERS` in the script on a smaller machine)
 uv run python pipeline/ground.py    # data/processed/ground.tif; needs the EGMS tiles in data/raw/egms/ (login, see the script)
 uv run python pipeline/worldcover.py   # data/processed/worldcover.tif (~2 MB, public data, seconds); on the grid of flood_gfm.tif
+uv run python pipeline/location.py     # data/processed/location.json: towns, roads, railways, power lines, food shops (OpenStreetMap via Overpass, no account; raw answer kept in data/raw/)
 ```
 
 Then:
@@ -51,12 +52,12 @@ set -a; source .env; set +a
 uv run python pipeline/flood_local.py --event 2024-09-12 2024-09-25
 ```
 
-Contains modified Copernicus Sentinel data, processed with ESA SNAP, and modified Copernicus Emergency Management Service information (GFM). Permanent water: JRC Global Surface Water v1.4 (Pekel et al., 2016, Nature 540, 418–422, [doi:10.1038/nature20584](https://doi.org/10.1038/nature20584)). Source: EC JRC/Google. Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (CC BY 4.0).
+Contains modified Copernicus Sentinel data, processed with ESA SNAP, and modified Copernicus Emergency Management Service information (GFM). Permanent water: JRC Global Surface Water v1.4 (Pekel et al., 2016, Nature 540, 418–422, [doi:10.1038/nature20584](https://doi.org/10.1038/nature20584)). Source: EC JRC/Google. Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (CC BY 4.0). Distances to towns, roads and shops: © OpenStreetMap contributors (ODbL).
 
 ## Deploy
-The API runs in Docker behind a reverse proxy (Caddy, with rate limits on `/evidence`) at `https://api.landhorizon.eu`. The website runs on Vercel at `landhorizon.eu` and forwards `/evidence` to the API server to server, so there's no CORS ([docs/evidence-request.md](docs/evidence-request.md#deployment)). The COGs come from a folder mounted into the container, never from the image or git.
+The API runs in Docker behind a reverse proxy (Caddy, with rate limits on `/evidence`) at `https://api.landhorizon.eu`. The website runs on Vercel at `landhorizon.eu` and forwards `/evidence` to the API server to server, so there's no CORS ([docs/evidence-request.md](docs/evidence-request.md#deployment)). The COGs and `location.json` come from a folder mounted into the container, never from the image or git.
 
-1. Copy `.env.example` to `.env` and fill it in: `SITE_ADDRESS` (`:80` locally, the API's domain on the server), `DATA_DIR` (the folder with the four COGs), `FLOOD_FILE` (the flood file's name in it).
+1. Copy `.env.example` to `.env` and fill it in: `SITE_ADDRESS` (`:80` locally, the API's domain on the server), `DATA_DIR` (the folder with the four COGs and `location.json`), `FLOOD_FILE` (the flood file's name in it).
 2. `docker compose up -d --build` (the first build also compiles Caddy with the rate-limit plugin, a few minutes).
 3. Check: `http://localhost/docs` locally, or `https://<domain>/docs` on the server; `POST /evidence` answers through the same address.
 
@@ -68,7 +69,7 @@ One Linux VM (`landhorizon-api`: Standard_B2s_v2, 2 vCPU, 8 GB, x64, Ubuntu 24.0
 **Set up** (done 2 Dec up to step 5, with `SITE_ADDRESS=:80` until the DNS record exists; then set the domain in `.env` and `docker compose up -d`):
 1. DNS (Namecheap, Advanced DNS): `A api` → the VM's IP. The `@` and `www` records belong to the website on Vercel: don't touch them. Wait until `nslookup api.landhorizon.eu` answers with the VM's IP before step 5, or the HTTPS certificate request fails.
 2. On the VM: install Docker Engine and the compose plugin, then `git clone https://github.com/EchipaTeams/LandHorizon.git /srv/landhorizon`.
-3. Copy the four COGs into `/srv/landhorizon/data/processed/` (`scp`; the 10-year `flood_gfm.tif`).
+3. Copy the four COGs and `location.json` into `/srv/landhorizon/data/processed/` (`scp`; the 10-year `flood_gfm.tif`). Without `location.json` `/evidence` answers 503 for every plot.
 4. `.env`: `SITE_ADDRESS=api.landhorizon.eu`, the rest as in `.env.example`.
 5. `cd /srv/landhorizon && docker compose up -d --build`; then `docker compose ps` (api healthy) and `docker compose logs proxy` (certificate obtained).
 6. Website (Vercel): in `vercel.json` the `/evidence` rewrite points to `https://api.landhorizon.eu/evidence`; remove `VITE_MOCK` (`npx vercel env rm VITE_MOCK production`, and preview) and redeploy.

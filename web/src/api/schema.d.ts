@@ -32,6 +32,7 @@ export interface components {
             ground: components["schemas"]["Ground"];
             terrain: components["schemas"]["Terrain"];
             overall: components["schemas"]["Overall"];
+            location: components["schemas"]["Location"];
         };
         /** Flood */
         Flood: {
@@ -83,6 +84,29 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** Location */
+        Location: {
+            /** Search Km */
+            search_km: number;
+            /** Osm Date */
+            osm_date: string | null;
+            /** Nearest */
+            nearest: components["schemas"]["Nearest"][];
+            residential: components["schemas"]["Verdict"];
+            industrial: components["schemas"]["Verdict"];
+        };
+        /** Nearest */
+        Nearest: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "town" | "settlement" | "main_road" | "railway" | "station" | "power_line" | "food";
+            /** Name */
+            name: string | null;
+            /** Distance Km */
+            distance_km: number | null;
         };
         /** Overall */
         Overall: {

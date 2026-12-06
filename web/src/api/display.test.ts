@@ -15,6 +15,7 @@ const ev = (f: Partial<Evidence['flood']> = {}, hand: number | null = 4, terrain
   ground: { status: 'unknown', velocity_mm_yr: null, n_cells: 0, release: '2019-2023' },
   terrain: { status: hand == null ? 'unknown' : 'measured', hand_m: hand },
   overall: { status: 'not_flagged', reasons: [], flood: ok, terrain: terrainVerdict },
+  location: { search_km: 50, osm_date: null, nearest: [], residential: ok, industrial: ok },
 }) as Evidence
 
 test('flood: no water only when flooded_fraction is 0', () => {

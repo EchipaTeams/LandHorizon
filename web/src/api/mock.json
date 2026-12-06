@@ -47,5 +47,60 @@
         "the plot lies only 1.7 m above the nearest drainage"
       ]
     }
+  },
+  "location": {
+    "search_km": 50.0,
+    "osm_date": "2026-12-01",
+    "nearest": [
+      {
+        "kind": "town",
+        "name": "Galați",
+        "distance_km": 12.4
+      },
+      {
+        "kind": "settlement",
+        "name": "Vlădești",
+        "distance_km": 1.8
+      },
+      {
+        "kind": "main_road",
+        "name": null,
+        "distance_km": 2.1
+      },
+      {
+        "kind": "railway",
+        "name": null,
+        "distance_km": 6.3
+      },
+      {
+        "kind": "station",
+        "name": "Tecuci",
+        "distance_km": 14.0
+      },
+      {
+        "kind": "power_line",
+        "name": null,
+        "distance_km": 0.9
+      },
+      {
+        "kind": "food",
+        "name": "Profi",
+        "distance_km": 6.2
+      }
+    ],
+    "residential": {
+      "status": "flagged",
+      "reasons": [
+        "the nearest food shop or market (Profi) is 6.2 km away, over 5 km"
+      ]
+    },
+    "industrial": {
+      "status": "not_flagged",
+      "reasons": [
+        "the nearest village or town centre (Vlădești) is 1.8 km away, at least 0.5 km",
+        "the nearest main road is 2.1 km away, within 5 km",
+        "the nearest town of 10,000+ (Galați) is 12.4 km away, within 30 km"
+      ]
+    }
   }
 }
