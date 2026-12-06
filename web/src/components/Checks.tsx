@@ -137,7 +137,7 @@ function MovementVisual() {
         <path className="move-line" d={d} fill="none" stroke="#186b54" strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round" pathLength={1} />
         <circle cx={x(MOVEMENT.length - 1)} cy={y(MOVEMENT[MOVEMENT.length - 1])} r="4.5" fill="#c5f54a" stroke="#0d2e23" strokeWidth="1.5" className="move-dot" />
       </svg>
-      <p className="mt-1 text-[0.8125rem] text-ink-mute">Millimetres, relative to 2016. Below zero means the ground went down. Under 2 mm a year counts as stable.</p>
+      <p className="mt-1 text-[0.8125rem] text-ink-mute">Millimetres since 2016; below zero is down, and under 2 mm a year is stable.</p>
     </Card>
   )
 }
@@ -185,7 +185,7 @@ function HeightVisual() {
         <line x1="112" x2="375" y1="176" y2="176" stroke="#0d2e23" strokeOpacity="0.4" strokeDasharray="2 3" />
         <text x="244" y="172" fontSize="11" textAnchor="middle" className="fill-ink-mute">380 m</text>
       </svg>
-      <p className="mt-1 text-[0.8125rem] text-ink-mute">From the Copernicus 30 m elevation model. Not to scale.</p>
+      <p className="mt-1 text-[0.8125rem] text-ink-mute">Copernicus 30 m elevation model, not to scale.</p>
     </Card>
   )
 }
@@ -235,7 +235,7 @@ function LikelihoodVisual() {
         ))}
       </ul>
       <p className="mt-5 border-t border-forest/10 pt-4 text-[0.8125rem] leading-relaxed text-ink-mute">
-        Medium means it has happened here before and could again. A likelihood, not a promise.
+        Medium means it has happened here and could again: a likelihood, not a promise.
       </p>
     </Card>
   )
@@ -262,8 +262,8 @@ const CHECKS: {
     nav: 'Flood history',
     chip: 'Flood',
     title: 'Has this plot flooded?',
-    body: 'We look at every radar pass over your plot since 2016 and list the months where standing water showed up.',
-    points: ['Radar sees through cloud, so wet winters are not missed', 'Dates you can check against local memory'],
+    body: 'We list every month since 2016 when radar saw standing water on your plot.',
+    points: ['Radar sees through cloud', 'Dates you can check locally'],
     Visual: FloodVisual,
     photo: '/images/checks-flood.webp',
   },
@@ -273,8 +273,8 @@ const CHECKS: {
     nav: 'Ground movement',
     chip: 'Ground',
     title: 'Is the ground sinking?',
-    body: 'Sentinel-1 radar can measure the ground rising or falling by a few millimetres. We turn that record into one yearly rate for your plot.',
-    points: ['A rate in millimetres per year', 'The full trend, not a single snapshot'],
+    body: 'Sentinel-1 radar measures the ground rising or sinking, as one yearly rate for your plot.',
+    points: ['Millimetres per year', 'The trend since 2016'],
     Visual: MovementVisual,
     photo: '/images/checks-ground.webp',
   },
@@ -284,8 +284,8 @@ const CHECKS: {
     nav: 'Height above stream',
     chip: 'Height',
     title: 'How high above the nearest stream?',
-    body: 'Using the Copernicus elevation model, we measure the height above the nearest stream or drainage channel, so you know how much margin there is when the water rises.',
-    points: ['Height in metres above the nearest stream', 'Distance to that stream'],
+    body: 'We measure how high your plot sits above the nearest stream or drainage channel.',
+    points: ['Height in metres', 'Distance to the stream'],
     Visual: HeightVisual,
     photo: '/images/checks-height.webp',
   },
@@ -295,8 +295,8 @@ const CHECKS: {
     nav: 'Future likelihood',
     chip: 'Future',
     title: 'Will it happen again?',
-    body: "From the plot's own history and where it sits in the landscape, we estimate how likely flooding and ground movement are to come back.",
-    points: ['Low, medium or high for each hazard', 'The reasons behind every level'],
+    body: "From the plot's history and where it sits, we estimate how likely each hazard is to come back.",
+    points: ['Low, medium or high', 'The reasons for each level'],
     Visual: LikelihoodVisual,
     photo: '/images/checks-future.webp',
   },
@@ -397,7 +397,7 @@ const PLOT_POINTS = '1888,705 2075,740 1445,1330 1262,1312'
 /** How to read each card, in plain words. Shown beside the card on hover or keyboard focus ("Sample sheet notes" in styles.css) */
 const NOTES: Record<string, { q: string; a: string; how: string }> = {
   flood: { q: 'Has it flooded?', a: 'Yes, twice.', how: 'Each square is one month. Blue means the radar saw standing water.' },
-  movement: { q: 'Is the ground sinking?', a: 'Barely.', how: 'The line is the ground since 2016. About 1 mm down a year counts as stable.' },
+  movement: { q: 'Is the ground sinking?', a: 'Barely.', how: 'The ground since 2016; about 1 mm down a year is stable.' },
   height: { q: 'Is it high enough?', a: '2.4 m above the nearest stream.', how: 'A side view: the stream on the left, your plot on the right.' },
   future: { q: 'Will it happen again?', a: 'Flooding is possible.', how: 'The bar shows how likely each one is: low, medium or high.' },
 }
@@ -453,7 +453,7 @@ function SampleSheet() {
             <p className="mt-4 max-w-[36rem] text-[1.0625rem] leading-relaxed">
               Flooded in 2 of the last 10 years. The ground is stable. The plot sits 2.4 m above the nearest stream.
             </p>
-            <p className="mt-2 text-[0.8125rem] font-medium text-green-mid">Records 2016 to 2025 from Sentinel-1, a European radar satellite that sees through cloud, and the EU ground and elevation maps</p>
+            <p className="mt-2 text-[0.8125rem] font-medium text-green-mid">Records 2016 to 2025 from Sentinel-1 radar and the EU ground and elevation maps</p>
           </div>
         </div>
 

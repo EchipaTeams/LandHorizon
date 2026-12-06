@@ -267,8 +267,7 @@ export function Hero() {
               </span>
               <span className="hidden sm:inline">
                 Outline each plot on your shortlist, anywhere in Romania. LandHorizon reads ten years of satellite records
-                and tells you, in plain words, whether it has flooded, whether the ground is sinking, and how high it sits
-                above the nearest stream or drainage channel. Then find similar plots nearby.
+                on floods, sinking ground and height above the nearest stream, then finds similar plots nearby.
               </span>
             </p>
             {/* Phones: both buttons as wide as the text column, tile on the right. Desktop: one button and a link */}
