@@ -59,7 +59,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "checks" / "ground_nearby"))
 # The squares, the Ortho rule and the helpers are step 1's (nearby.py also puts pipeline/ on the path)
-from nearby import (CLASSES, COVER, CRS, GROUND, N_SQUARES, PLOTS, RADII, cropland_squares,  # noqa: E402
+from nearby import (CLASSES, COVER, CRS, GROUND, N_SQUARES, PLOTS, cropland_squares,  # noqa: E402
                     distance_to_edge, measure, pct, quantiles, square)
 import flood_common  # noqa: E402
 
