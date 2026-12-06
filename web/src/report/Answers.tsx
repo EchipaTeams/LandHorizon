@@ -5,6 +5,10 @@ import type { Report } from '../lib/account'
 import { GroundChart, HeightChart } from './Charts'
 import { at, card, outlineBtn, longDate } from './ui'
 
+/** The one-line disclaimer (the report, the PDF and the landing page use these exact words) */
+export const DISCLAIMER =
+  "Informational demo, not professional advice, no guarantee. Not flagged doesn't mean safe. Check with the authorities or an expert before buying or building."
+
 /** A finished check: what the satellites saw, the three answers at a glance, then a card each */
 export function ReportView({ report, saved, hint, onRun, onDraw }: { report: Report; saved: boolean; hint: ReactNode; onRun: () => void; onDraw: () => void }) {
   const d = report.data
@@ -59,6 +63,9 @@ export function ReportView({ report, saved, hint, onRun, onDraw }: { report: Rep
       <div style={at(300)} className="lh-fade mt-6">
         <button type="button" onClick={onDraw} className={`${outlineBtn} w-full`}>Check another plot</button>
       </div>
+      <p className="mt-5 text-[0.8125rem] leading-relaxed text-ink-mute">
+        {DISCLAIMER} <a href="/privacy" className="underline underline-offset-2 hover:text-forest">Privacy</a>
+      </p>
     </section>
   )
 }
@@ -198,7 +205,7 @@ function FloodGrid({ rows }: { rows: ReturnType<typeof floodGrid> }) {
                 key={j}
                 title={m.dates.map(day).join(', ') || undefined}
                 style={{ '--d': i * 12 + j } as CSSProperties}
-                className={`flood-cell aspect-square rounded-[1px] print:aspect-auto print:h-[8px] ${m.state === 'wet' ? 'flood-wet bg-water-deep' : m.state === 'clear' ? 'bg-cream-soft' : hatch}`}
+                className={`flood-cell aspect-square rounded-[1px] print:aspect-auto print:h-[6px] ${m.state === 'wet' ? 'flood-wet bg-water-deep' : m.state === 'clear' ? 'bg-cream-soft' : hatch}`}
               />
             ))}
           </Fragment>

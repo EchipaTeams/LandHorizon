@@ -352,7 +352,9 @@ export function ReportPage() {
               )}
               <p className="text-[0.6875rem] leading-relaxed text-ink-mute">
                 A screening tool, not a geotechnical study or land survey. Contains modified Copernicus Sentinel data and modified
-                Copernicus Emergency Management Service information (GFM).
+                Copernicus Emergency Management Service information (GFM). Data sources are credited on the{' '}
+                <a href="/" className="underline underline-offset-2 hover:text-forest">home page</a>.{' '}
+                <a href="/privacy" className="underline underline-offset-2 hover:text-forest">Privacy</a>
               </p>
             </footer>
           </aside>
