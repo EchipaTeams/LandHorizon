@@ -47,7 +47,7 @@ Mean land cover of the cells used at 500 m (unknown cropland squares, seed 0):
 | Built-up | 20 % | 32 % | 4 % |
 | Tree | 10 % | 17 % | 8 % |
 
-- **Built-up is about 4–6 times more common under the nearby cells than in the area as a whole** (15–20 % across seeds, against 4 %). 53 % of nearby cells hold some built-up pixel.
+- **Built-up is about 4–5 times more common under the nearby cells than in the area as a whole** (15–20 % across seeds, against 4 %). 53 % of nearby cells hold some built-up pixel.
 - **This is the cell's land cover, not the reflector.** A cell that is mostly grass or cropland may get its signal from one building or road in it. These numbers can't say which.
 
 ## Does nearby predict inside?
