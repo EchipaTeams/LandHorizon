@@ -1,4 +1,5 @@
 import csv
+import gzip
 import json
 import math
 import sys
@@ -327,9 +328,10 @@ def test_judge():
 # --- Similar plots ------------------------------------------------------------------------------------------------
 
 def candidate(id, lon, **changes):
-    """A pre-scanned square like the one /similar wants for LEFT (cropland, no flood date, higher ground, ground
-    measured), with changes. LEFT: flood measured (1 date, all flooded), HAND 2 m, ground -3.2 mm/yr, all cropland."""
-    row = dict(id=id, ring=json.dumps(square(lon, 45.5)["coordinates"][0]), observed_fraction=1.0, water_fraction=0.0,
+    """A pre-scanned "1 ha" square (1.1 ha, larger than LEFT), 2 km north of LEFT, like the one /similar wants for it (cropland, no flood date,
+    higher ground, ground measured), with changes. LEFT: 0.87 ha, flood measured (1 date, all flooded), HAND 2 m,
+    ground -3.2 mm/yr, all cropland."""
+    row = dict(id=id, ring=json.dumps(square(lon, 45.42, d=0.0012)["coordinates"][0]), observed_fraction=1.0, water_fraction=0.0,
                flood_status="measured", n_passes=3, n_flood_dates=0, flooded_fraction=0.0, terrain_status="measured",
                hand_m=3.0, ground_status="measured", velocity_mm_yr=-3.0, n_cells=4, land_cover=40, cropland_share=1.0)
     return {**row, **changes}
@@ -338,26 +340,32 @@ def candidate(id, lon, **changes):
 @pytest.fixture
 def squares(layers, monkeypatch):
     rows = [
-        candidate("best", 28.1),
-        candidate("near-twin", 28.05),  # the same profile as "best", nearer the plot: first on the tie
-        candidate("higher", 28.2, hand_m=9.0),  # qualifies too: height doesn't decide the order, the map does
-        candidate("almost-flagged", 28.15, flooded_fraction=0.04),  # wet pixels under the date rule: no say in the order
-        candidate("less-cropland", 28.06, cropland_share=0.5),  # nearer, but less like the plot's land
-        candidate("flood-unknown", 28.3, flood_status="unknown", observed_fraction=0.2, n_flood_dates="",
+        candidate("best", 28.03),
+        candidate("near-twin", 28.01),  # the same as "best", nearer: first
+        candidate("higher", 28.05, hand_m=9.0),  # higher still, but further: height doesn't decide the order
+        candidate("almost-flagged", 28.04, flooded_fraction=0.04),  # wet pixels under the date rule still qualify
+        candidate("less-cropland", 28.02, cropland_share=0.5),  # the same main class: the share doesn't matter
+        candidate("too-far", 28.2),  # qualifies, but ~16 km away: over SIMILAR_MAX_KM
+        candidate("flood-unknown", 28.015, flood_status="unknown", observed_fraction=0.2, n_flood_dates="",
                   flooded_fraction=""),  # unknown flood is never "no flood date"
-        candidate("ground-unknown", 28.4, ground_status="unknown", velocity_mm_yr="", n_cells=0),
-        candidate("lower", 28.5, hand_m=1.0),
-        candidate("flooded", 28.6, n_flood_dates=2, flooded_fraction=0.3),
-        candidate("trees", 28.7, land_cover=10, cropland_share=0.0),
+        candidate("ground-unknown", 28.06, ground_status="unknown", velocity_mm_yr="", n_cells=0),
+        candidate("lower", 28.012, hand_m=1.0),
+        candidate("flooded", 28.014, n_flood_dates=2, flooded_fraction=0.3),
+        candidate("trees", 28.016, land_cover=10, cropland_share=0.0),
         {**candidate("itself", 0), "ring": json.dumps(square(28.0012, 45.4012, d=0.0005)["coordinates"][0])},
     ]
-    path = layers / "candidates.csv"
-    with path.open("w", newline="") as f:
+    folder = layers / "candidates"
+    folder.mkdir()
+    write_candidates(folder, 1, rows)  # LEFT (0.87 ha) gets the 1 ha squares
+    monkeypatch.setattr(main, "CANDIDATES_DIR", folder)
+    return folder
+
+
+def write_candidates(folder, size, rows):
+    with gzip.open(folder / f"{size}ha.csv.gz", "wt", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
-    monkeypatch.setattr(main, "CANDIDATES_PATH", path)
-    return path
 
 
 def ids(plot):
@@ -367,21 +375,37 @@ def ids(plot):
 
 
 def test_similar(squares, monkeypatch):
-    # Option (b): only squares with flood measured and no date, higher ground, the same land cover. Ordered by land
-    # cover, water and ground (all the same here but "less-cropland"), then the nearest first.
-    assert ids(LEFT) == ["near-twin", "best", "almost-flagged", "higher", "less-cropland"]
-    best = client.post("/similar", json=LEFT).json()[1]
-    assert best["flood"] == {"status": "measured", "observed_fraction": 1.0, "water_fraction": 0.0, "n_passes": 3,
+    # Better evidence: flood measured with no date, higher ground, the same land cover; within 10 km, nearest first.
+    assert ids(LEFT) == ["near-twin", "less-cropland", "best", "almost-flagged", "higher"]
+    near = client.post("/similar", json=LEFT).json()[0]
+    assert near["flood"] == {"status": "measured", "observed_fraction": 1.0, "water_fraction": 0.0, "n_passes": 3,
                              "n_flood_dates": 0, "flooded_fraction": 0.0}
-    assert best["terrain"] == {"status": "measured", "hand_m": 3.0}
-    assert best["ground"] == {"status": "measured", "velocity_mm_yr": -3.0, "n_cells": 4, "release": "2020-2025"}
-    assert best["land_cover"] == {"main": "cropland", "cropland_share": 1.0}
-    assert best["area_ha"] > 0 and best["distance"] > 0
+    assert near["terrain"] == {"status": "measured", "hand_m": 3.0}
+    assert near["ground"] == {"status": "measured", "velocity_mm_yr": -3.0, "n_cells": 4, "release": "2020-2025"}
+    assert near["land_cover"] == {"main": "cropland", "cropland_share": 1.0}
+    assert near["area_ha"] > 0 and 2.0 < near["distance"] < 2.5  # km, centre to centre
     # The square's polygon opens as a report like any drawn plot (here outside the test rasters, so 422).
-    assert client.post("/evidence", json=best["polygon"]).status_code == 422
+    assert client.post("/evidence", json=near["polygon"]).status_code == 422
 
     monkeypatch.setattr(main, "SIMILAR_N", 1)
     assert ids(LEFT) == ["near-twin"]
+
+
+def test_similar_steps_up_when_squares_are_smaller(squares):
+    # The "1 ha" squares are drawn inside their pixels, so they can be a touch smaller than a plot just under 1 ha:
+    # then the next size is used, so a square is always larger than the plot.
+    write_candidates(squares, 1, [{**candidate("small", 28.01), "ring": json.dumps(square(28.01, 45.42, d=0.0008)["coordinates"][0])}])
+    write_candidates(squares, 2, [candidate("two-ha", 28.02)])
+    main.candidates.cache_clear()
+    assert ids(LEFT) == ["two-ha"]
+    main.candidates.cache_clear()
+
+
+def test_similar_size():
+    # The smallest pre-scanned size larger than the plot: whole hectares up to 20, then tens up to 100.
+    assert [main.similar_size(a) for a in (0.6, 3, 3.2, 7.9, 20, 25, 99.5)] == [1, 4, 4, 8, 30, 30, 100]
+    assert main.similar_size(100) is None  # larger plots get an empty list
+    assert candidates.side_px(4, 10) == 20 and candidates.side_px(8, 10) == 29  # 8 ha: 290 m, 8.41 ha
 
 
 def test_similar_unknown_matches_only_unknown(squares):
@@ -392,19 +416,20 @@ def test_similar_unknown_matches_only_unknown(squares):
 
 
 def test_similar_without_candidates_is_503(layers, monkeypatch):
-    monkeypatch.setattr(main, "CANDIDATES_PATH", layers / "missing.csv")
+    monkeypatch.setattr(main, "CANDIDATES_DIR", layers / "missing")
     assert client.post("/similar", json=LEFT).status_code == 503
 
 
-def test_prescan_agrees_with_evidence(layers, monkeypatch):
-    """pipeline/candidates.py on the test layers: every square says what /evidence says for it."""
-    monkeypatch.setattr(candidates, "SQUARE_M", 0.005)  # 5x5 px squares on the 0.001° test grid: 2x2 of them
-    out = layers / "candidates.csv"
-    assert candidates.scan(out=out) == 4
-    assert candidates.check(4, out) == 0
-    rows = {r["id"]: r for r in csv.DictReader(out.open())}
+def test_prescan_agrees_with_evidence(layers):
+    """pipeline/candidates.py on the test layers: every square of every size says what /evidence says for it."""
+    sizes = {1: 5, 2: 3}  # sides in pixels on the 0.001° test grid: 2x2 squares of 5 px, 3x3 of 3 px
+    out = layers / "candidates"
+    assert candidates.scan(out=out, sizes=sizes) == {1: 4, 2: 9}
+    assert candidates.check(13, out, sizes) == 0
+    with gzip.open(out / "1ha.csv.gz", "rt", newline="") as f:
+        rows = {r["id"]: r for r in csv.DictReader(f)}
     # Top left: seen, wet on 14 Sept. Bottom left: the 21 Sept pixel is 1 of 25 (4 %), under the 5 % rule.
-    assert (rows["0-0"]["n_flood_dates"], rows["1-0"]["n_flood_dates"]) == ("1", "1")
-    assert rows["0-1"]["flood_status"] == "unknown" and rows["0-1"]["n_flood_dates"] == ""  # never 0
+    assert (rows["1ha-0-0"]["n_flood_dates"], rows["1ha-1-0"]["n_flood_dates"]) == ("1", "1")
+    assert rows["1ha-0-1"]["flood_status"] == "unknown" and rows["1ha-0-1"]["n_flood_dates"] == ""  # never 0
     # Bottom left holds the 4 EGMS cells with data, but 25 cells have their centre inside: 4 of 25 is under the share.
-    assert (rows["1-0"]["ground_status"], rows["1-0"]["n_cells"], rows["0-0"]["n_cells"]) == ("unknown", "4", "0")
+    assert (rows["1ha-1-0"]["ground_status"], rows["1ha-1-0"]["n_cells"], rows["1ha-0-0"]["n_cells"]) == ("unknown", "4", "0")

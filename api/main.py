@@ -4,14 +4,16 @@
 share of each flood date's wet pixels (ESA WorldCover), real ground motion (EGMS) and the plot's real size.
 overall judges flood and terrain (flagged, not_flagged or incomplete, with reasons); ground stays out of it.
 
-/similar returns the squares of the area (pre-scanned by pipeline/candidates.py) that are like the plot but have
-better evidence: the same land cover, flood measured with no flood date, higher ground.
+/similar returns better plots nearby: squares of the area (pre-scanned by pipeline/candidates.py), a little larger
+than the plot and within SIMILAR_MAX_KM of it, with better evidence: the same land cover, flood measured with no flood
+date, higher ground. Nearest first.
 """
 import csv
+import gzip
 import json
 import os
 from datetime import date, timedelta
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -29,8 +31,11 @@ HAND_PATH = Path(os.environ.get("HAND_PATH", PROCESSED / "hand.tif"))
 FLOOD_PATH = Path(os.environ.get("FLOOD_PATH", PROCESSED / "flood_gfm.tif"))  # from pipeline/flood_gfm.py
 GROUND_PATH = Path(os.environ.get("GROUND_PATH", PROCESSED / "ground.tif"))  # from pipeline/ground.py
 WORLDCOVER_PATH = Path(os.environ.get("WORLDCOVER_PATH", PROCESSED / "worldcover.tif"))  # from pipeline/worldcover.py
-CANDIDATES_PATH = Path(os.environ.get("CANDIDATES_PATH", PROCESSED / "candidates.csv"))  # from pipeline/candidates.py
-SIMILAR_N = 5  # squares /similar returns: 5 fit the report column without scrolling (lead to confirm)
+CANDIDATES_DIR = Path(os.environ.get("CANDIDATES_DIR", PROCESSED / "candidates"))  # pipeline/candidates.py, a file a size
+SIMILAR_N = 5  # squares /similar returns (lead to confirm)
+SIMILAR_MAX_KM = 10  # "better plots around here": none further than this from the plot (Sara, 6 Dec 2026)
+# The square sizes pre-scanned, in hectares. A plot gets the smallest one larger than itself: 3 ha -> 4 ha, 7.2 -> 8.
+SIMILAR_SIZES_HA = (*range(1, 21), 30, 40, 50, 60, 70, 80, 90, 100)
 CROPLAND = 40  # ESA WorldCover class code for cropland
 # ESA WorldCover 2021 class codes (0 = no data), for the land cover /similar matches on.
 LAND_COVER = {10: "tree cover", 20: "shrubland", 30: "grassland", 40: "cropland", 50: "built-up", 60: "bare or sparse",
@@ -353,7 +358,7 @@ class SimilarSquare(BaseModel):
     id: str                # the square's row-column on the pre-scan grid
     polygon: Polygon       # send it to POST /evidence for the full report
     area_ha: float
-    distance: float        # from the plot over RANKED (land cover, water, ground), normalised; 0 = the same there
+    distance: float        # km from the plot, centre to centre
     flood: SquareFlood
     terrain: Terrain
     ground: Ground
@@ -362,9 +367,16 @@ class SimilarSquare(BaseModel):
 
 # The profile /similar compares, one column each: unknown must match unknown on every one of them.
 FEATURES = ("hand_m", "flood_dates", "flooded_fraction", "water_fraction", "cropland_share", "velocity_mm_yr")
-# The ones the order is decided on: what should stay like the plot. Height and flood are left out, as (b) asks for them
-# to be better: ranking on them put the squares that were almost flagged first (5 Dec 2026, docs/architecture.md).
-RANKED = ("water_fraction", "cropland_share", "velocity_mm_yr")
+
+
+def similar_size(area: float) -> int | None:
+    """The square size for a plot of this many hectares: the smallest of SIMILAR_SIZES_HA larger than it; None when the
+    plot is as large as the largest."""
+    return next((n for n in SIMILAR_SIZES_HA if n > area), None)
+
+
+def candidates_path(size: int) -> Path:
+    return CANDIDATES_DIR / f"{size}ha.csv.gz"
 
 
 def cover_profile(codes: np.ndarray) -> tuple[int | None, float | None]:
@@ -375,20 +387,31 @@ def cover_profile(codes: np.ndarray) -> tuple[int | None, float | None]:
     return int(np.bincount(codes).argmax()), round(float((codes == CROPLAND).mean()), 3)
 
 
-@cache
+@lru_cache(maxsize=8)  # a few sizes at a time: the 28 files together are ~1.2M squares
 def candidates(path: Path):
-    """The pre-scanned squares: their rows, their FEATURES (NaN = unknown or no data), land cover codes and rings."""
+    """The pre-scanned squares of one size: their rows (as CSV lines, read back by row()), their FEATURES (NaN = unknown
+    or no data), land cover codes and rings."""
     if not path.exists():  # a broken server, not missing data
         raise HTTPException(503, f"Candidate squares missing at {path}; run pipeline/candidates.py")
-    rows = list(csv.DictReader(path.open()))
+    with gzip.open(path, "rt", newline="") as f:
+        header, *lines = f.read().splitlines()
+    names = header.split(",")
+    cells = list(csv.reader(lines))
 
     def column(key):
-        return np.array([float(r[key]) if r[key] else np.nan for r in rows])
+        i = names.index(key)
+        return np.array([float(c[i]) if c[i] else np.nan for c in cells])
 
     features = np.column_stack([column("hand_m"), np.log1p(column("n_flood_dates")), column("flooded_fraction"),
                                 column("water_fraction"), column("cropland_share"), column("velocity_mm_yr")])
-    rings = np.array([json.loads(r["ring"]) for r in rows])
-    return rows, features, column("land_cover"), rings
+    rings = np.array([json.loads(c[names.index("ring")]) for c in cells]).reshape(-1, 5, 2)
+    return (names, lines), features, column("land_cover"), rings
+
+
+def row(rows, i: int) -> dict:
+    """Square i of candidates()' rows, as a dict of its CSV cells."""
+    names, lines = rows
+    return dict(zip(names, next(csv.reader([lines[i]]))))
 
 
 def square(row: dict, distance: float, release: str) -> SimilarSquare:
@@ -397,7 +420,7 @@ def square(row: dict, distance: float, release: str) -> SimilarSquare:
     polygon = Polygon(type="Polygon", coordinates=[json.loads(row["ring"])])
     code = int(row["land_cover"]) if row["land_cover"] else None
     return SimilarSquare(
-        id=row["id"], polygon=polygon, area_ha=area_ha(polygon), distance=round(distance, 3),
+        id=row["id"], polygon=polygon, area_ha=area_ha(polygon), distance=round(distance, 2),
         flood=SquareFlood(status=row["flood_status"], observed_fraction=num("observed_fraction"),
                           water_fraction=num("water_fraction"), n_passes=int(row["n_passes"]),
                           n_flood_dates=int(row["n_flood_dates"]) if row["n_flood_dates"] else None,
@@ -410,16 +433,23 @@ def square(row: dict, distance: float, release: str) -> SimilarSquare:
 
 @app.post("/similar")
 def similar(polygon: Polygon) -> list[SimilarSquare]:
-    """Up to SIMILAR_N squares like the plot, with better evidence, nearest first. Empty when none qualifies.
+    """Better plots nearby: up to SIMILAR_N squares within SIMILAR_MAX_KM, nearest first. Empty when none qualifies.
 
+    Size: the squares pre-scanned at similar_size() of the plot's area, so a little larger than the plot.
     Unknown matches only unknown: a square qualifies only if every one of FEATURES is known where the plot's is and
     unknown where it's unknown.
-    (b) better evidence: flood measured with no flood date, terrain measured and higher than the plot's, and the same
-        main land cover. A square with unknown flood is never "no flood date".
-    Order: the distance over RANKED (what should stay like the plot), each scaled by its spread over all squares; on a
-    tie, the square nearest the plot first.
+    Better evidence: flood measured with no flood date, terrain measured and higher than the plot's (any amount), and
+        the same main land cover. A square with unknown flood is never "no flood date".
     """
-    rows, x, cover, rings = candidates(CANDIDATES_PATH)
+    area = area_ha(polygon)
+    # The smallest size whose squares are larger than the plot. Usually similar_size(); but each square is drawn 1 m
+    # inside its pixels (pipeline/candidates.py), so a "1 ha" square is 0.96 ha, and a 0.98 ha plot needs the next.
+    for size in (n for n in SIMILAR_SIZES_HA if n > area):
+        rows, x, cover, rings = candidates(candidates_path(size))
+        if not len(rings) or area_ha(Polygon(type="Polygon", coordinates=[rings[0].tolist()])) > area:
+            break
+    else:  # nothing pre-scanned is larger than this plot
+        return []
     f, t, g = flood(polygon), terrain(polygon), ground(polygon)
     code, crop = cover_profile(land_cover(polygon))
     nan = np.nan
@@ -434,13 +464,11 @@ def similar(polygon: Polygon) -> list[SimilarSquare]:
     lon, lat = np.array(polygon.coordinates[0]).T
     keep &= ((rings[..., 0].min(1) >= lon.max()) | (rings[..., 0].max(1) <= lon.min()) |
              (rings[..., 1].min(1) >= lat.max()) | (rings[..., 1].max(1) <= lat.min()))
-    ranked = [FEATURES.index(name) for name in RANKED]
-    scale = np.nanstd(x[:, ranked], axis=0)
-    scale[~(scale > 0)] = 1  # a feature with no spread (or no data at all) is compared unscaled
-    distance = np.round(np.sqrt(np.nansum(((x[:, ranked] - p[ranked]) / scale) ** 2, axis=1)), 3)  # NaN on both: skipped
-    # Many farmland squares share one profile: on a tie, the one nearest the plot first (squared lon/lat offset from
-    # the plot's centre, lon scaled by cos(latitude); only the order matters).
-    centre = rings[:, :4].mean(axis=1)
-    offset = (centre - [lon[:-1].mean(), lat[:-1].mean()]) * [np.cos(np.radians(lat.mean())), 1]  # [:-1]: the ring is closed
-    order = np.lexsort(((offset ** 2).sum(axis=1), np.where(keep, distance, np.inf)))
-    return [square(rows[i], float(distance[i]), g.release) for i in order[:SIMILAR_N] if keep[i]]
+    # km from the plot's centre to each square's (haversine; [:-1]: the rings are closed)
+    lon0, lat0 = np.radians(lon[:-1].mean()), np.radians(lat[:-1].mean())
+    lon1, lat1 = np.radians(rings[:, :4].mean(axis=1)).T
+    h = np.sin((lat1 - lat0) / 2) ** 2 + np.cos(lat0) * np.cos(lat1) * np.sin((lon1 - lon0) / 2) ** 2
+    distance = 2 * 6371 * np.arcsin(np.sqrt(h))
+    keep &= distance <= SIMILAR_MAX_KM
+    order = np.argsort(np.where(keep, distance, np.inf), kind="stable")
+    return [square(row(rows, i), float(distance[i]), g.release) for i in order[:SIMILAR_N] if keep[i]]

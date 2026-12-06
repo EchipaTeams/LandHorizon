@@ -32,12 +32,13 @@ export interface paths {
         put?: never;
         /**
          * Similar
-         * @description Up to SIMILAR_N squares like the plot, with better evidence, nearest first. Empty when none qualifies.
+         * @description Better plots nearby: up to SIMILAR_N squares within SIMILAR_MAX_KM, nearest first. Empty when none qualifies.
          *
-         *     (a) the same profile: the distance over FEATURES, each scaled by its spread over all squares. Unknown matches only
-         *         unknown: a square qualifies only if every feature is known where the plot's is and unknown where it's unknown.
-         *     (b) better evidence, a filter on top: flood measured with no flood date, terrain measured and higher than the
-         *         plot's, and the same main land cover. A square with unknown flood is never "no flood date".
+         *     Size: the squares pre-scanned at similar_size() of the plot's area, so a little larger than the plot.
+         *     Unknown matches only unknown: a square qualifies only if every one of FEATURES is known where the plot's is and
+         *     unknown where it's unknown.
+         *     Better evidence: flood measured with no flood date, terrain measured and higher than the plot's (any amount), and
+         *         the same main land cover. A square with unknown flood is never "no flood date".
          */
         post: operations["similar_similar_post"];
         delete?: never;
