@@ -36,7 +36,7 @@ api/main.py or the contract.
   uv run python checks/ground_calibrated/calibrated.py
   uv run python checks/ground_calibrated/calibrated.py --seed 1
 
-Needs data/processed/ground.tif, worldcover.tif and the L2b zips (or their CSVs) in data/raw/egms_l2b/. Writes the
+Needs data/processed/ground.tif, worldcover.tif and the L2b zips in data/raw/egms_l2b/. Writes the
 squares, their counts and the points inside plots into run/ next to this file (not to be pushed).
 """
 import argparse
@@ -59,8 +59,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "checks" / "ground_nearby"))
 # The squares, the Ortho rule and the helpers are step 1's (nearby.py also puts pipeline/ on the path)
-from nearby import (CLASSES, COVER, CRS, CROP_MIN, GROUND, PLOTS, RADII, cropland_of, distance_to_edge,  # noqa: E402
-                    in_aoi, measure, pct, quantiles, random_squares, square)
+from nearby import (CLASSES, COVER, CRS, GROUND, N_SQUARES, PLOTS, RADII, cropland_squares,  # noqa: E402
+                    distance_to_edge, measure, pct, quantiles, square)
 import flood_common  # noqa: E402
 
 RAW = ROOT / "data" / "raw" / "egms_l2b"
@@ -69,7 +69,6 @@ RUN = HERE / "run"
 NAME = re.compile(r"EGMS_L2b_(\d{3})_(\d{4})_(IW\d)_(VV)_(\d{4})_(\d{4})_(\d+)$")
 TEXT = ("pid",)
 NUMBERS = ("mp_type", "easting", "northing", "temporal_coherence", "mean_velocity", "mean_velocity_std")
-N_SQUARES = 500  # step 1's default --n, so the squares are the same
 DEEP_M = 15
 COUNTS = (1, 3)
 COVER_STEP_M = 10
@@ -284,6 +283,8 @@ def main():
             sys.exit(f"{path} not found")
     self_check()
     files, footprints = load()
+    if not files:
+        sys.exit(f"no EGMS_L2b zip in {RAW}: copy them from the team Drive")
     match_footprints(files, footprints)
     for f in [f for f in files if f["footprint"] is None]:
         if in_aoi_points(f["x"], f["y"]).any():
@@ -312,23 +313,14 @@ def main():
     counts_table("Sample plots with L2b points", plots, tracks)
 
     rng = random.Random(a.seed)
-    lon, lat = [flood_common.AOI[0], flood_common.AOI[2]], [flood_common.AOI[1], flood_common.AOI[3]]
-
-    def anywhere():  # the same calls, in the same order, as checks/ground_nearby/nearby.py: the same squares
-        x, y = transform("EPSG:4326", CRS, [rng.uniform(*lon)], [rng.uniform(*lat)])
-        return x[0], y[0]
-
     with rasterio.open(COVER) as cover:
-        def crop(geom):
-            if not in_aoi(geom, max(RADII)):
-                return None
-            share = cropland_of(geom, cover)
-            return {"cropland": share, **measure(geom, band, tf)} if share >= CROP_MIN else None
-        fields, tries = random_squares(N_SQUARES, rng, anywhere, crop)
+        fields, tries = cropland_squares(rng, N_SQUARES, band, tf, cover)  # the same squares as step 1
     for f in fields:
         f["l2b"] = count(f["geometry"], tracks)
     unknown = [f for f in fields if not f["measured"]]
     any_cov = [f for f in unknown if any(v is not None for v in f["l2b"].values())]
+    if not any_cov:
+        sys.exit("no unknown cropland square is covered by an L2b track: nothing to measure")
     print(f"\nPart 2: {len(fields)} random cropland squares ({tries} tries), Ortho unknown: "
           f"{pct(len(unknown), len(fields))}; of those covered by at least one track: {pct(len(any_cov), len(unknown))}")
     counts_table("Cropland squares with L2b points", fields, tracks)
@@ -345,7 +337,7 @@ def main():
     print("Points inside the unknown sample plots:")
     describe_points(plots, tracks)
 
-    share = np.mean([passes(f) for f in any_cov]) if any_cov else 0.0
+    share = np.mean([passes(f) for f in any_cov])
     print(f"\nPass mark for option A (proposed 4 Dec, agreed by the lead 5 Dec): {share:.0%} of the "
           f"{len(any_cov)} unknown cropland squares covered by a track have >= {PASS_POINTS} deep points on at least "
           f"one track (needs >= {PASS_SHARE:.0%}): {'pass' if share >= PASS_SHARE else 'FAIL'}")

@@ -13,8 +13,8 @@ Fixed in the script's docstring on 4 Dec 2026, before any L2b file was opened.
 - **Plots:** the 29 sample plots, and **the same 500 random cropland squares as step 1** (same generator and seed; the geometries were checked identical).
 - **Pass mark for option A, proposed before the run; agreed by the lead (Matei) on 5 Dec 2026, asked before the run:** at least 30 % of the unknown cropland squares covered by a track have 3 or more deep points on at least one track.
 
-Checks on the data, all printed by the script:
-- **Coordinates:** `easting`/`northing` are EPSG:3035. The file's own lat/lon, projected, land within 0.07 m of them.
+Checks on the data. The script reads `easting`/`northing` as EPSG:3035 (from `ground.py`) and does not check it; the coordinate check below was a one-off run outside the script.
+- **Coordinates (one-off, not in the script):** `easting`/`northing` are EPSG:3035. The file's own lat/lon, projected, land within 0.07 m of them.
 - **Footprints:** the zips' XML has none, and EGMS burst numbers aren't ESA's, so each file was matched to the ESA footprint holding most of its points. 10 files sit 99–100 % inside one footprint. The other 4 (`058_0266_IW2`, `058_0269_IW1`, `058_0270_IW1`, `109_0802_IW2`) match none and have **no point in the AOI**, so they are left out. The script stops if a file without a footprint ever does reach the AOI.
 - **Files used (EGMS burst → ESA burst footprint):** track 58 ascending: `0267_IW1` → 122699 IW1, `0267_IW2` → 122699 IW2, `0268_IW1` → 122700 IW1, `0268_IW2` → 122700 IW2, `0269_IW2` → 122701 IW2, `0270_IW2` → 122702 IW2. Track 109 descending: `0802_IW1` → 232778, `0803_IW1` → 232779, `0804_IW1` → 232780, `0805_IW1` → 232781 (all IW1). All are release 2020-2025, version 1, VV.
 - **Duplicates:** no pid appears in two files. 15 369 (track 58) and 12 165 (track 109) points repeat an exact position in a burst overlap and are counted once.
@@ -75,7 +75,7 @@ Points inside the unknown plots, seed 0. A point is counted once per plot it fal
 ## What showing line-of-sight values would mean
 This is a sketch for the joint recommendation, not a proposal: by the numbers above, it would apply to about 1 unknown cropland plot in 50.
 
-**For a user.** A Calibrated value is motion along the satellite's line of sight, not up or down. On a typical point here (the `los_*` columns, medians of the first 20 000 points of one file per track):
+**For a user.** A Calibrated value is motion along the satellite's line of sight, not up or down. On a typical point here (one-off run outside the script: the `los_*` columns, medians of the first 20 000 points of one file per track):
 
 | Track | los_east | los_north | los_up | Incidence |
 |---|---|---|---|---|

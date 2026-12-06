@@ -52,6 +52,7 @@ COUNTS = (1, 5)  # "at least this many nearby cells"
 SIZES_HA = (1, 10)
 CROPLAND, BUILT = 40, 50  # WorldCover classes
 CROP_MIN = 0.9
+N_SQUARES = 500  # random cropland squares per set; ground_calibrated uses the same
 CLASSES = {10: "tree", 20: "shrub", 30: "grass", 40: "cropland", 50: "built-up", 60: "bare", 80: "water",
            90: "wetland"}
 PASS_COVERAGE, PASS_MATCH_MM = 0.6, 1.0
@@ -133,6 +134,23 @@ def random_squares(n, rng, propose, keep):
         if (result := keep(geom)) is not None:
             found.append({"area_ha": area, "geometry": geom, **result})
     return found, tries
+
+
+def cropland_squares(rng, n, band, tf, cover):
+    """n random cropland squares inside the AOI, drawn from rng. Step 1 and step 2 both call this, so they get the same squares."""
+    lon, lat = [flood_common.AOI[0], flood_common.AOI[2]], [flood_common.AOI[1], flood_common.AOI[3]]
+
+    def anywhere():
+        x, y = transform("EPSG:4326", CRS, [rng.uniform(*lon)], [rng.uniform(*lat)])
+        return x[0], y[0]
+
+    def crop(geom):
+        if not in_aoi(geom, max(RADII)):
+            return None
+        share = cropland_of(geom, cover)
+        return {"cropland": share, **measure(geom, band, tf)} if share >= CROP_MIN else None
+
+    return random_squares(n, rng, anywhere, crop)
 
 
 def class_shares(band, tf):
@@ -225,8 +243,8 @@ def match(items, overall):
 
 
 def self_check():
-    """A 100 m plot on one cell, every cell with data: the cells within 100 m of its edge are the 8 around it
-    plus the 4 two steps away along the axes (150 m is too far, 100 m from the edge is 150 m from centre)."""
+    """A 100 m plot on one cell, every cell with data: the count of cells within 250 m of its edge
+    matches a brute-force count of cell centres."""
     tf = rasterio.transform.from_origin(0, 2000, 100, 100)
     r = measure(square(1050, 1050, 100), np.zeros((20, 20), dtype="float32"), tf)
     ring = r["near"][250][0].size
@@ -237,7 +255,7 @@ def self_check():
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--n", type=int, default=500, help="random squares per set")
+    p.add_argument("--n", type=int, default=N_SQUARES, help="random squares per set")
     p.add_argument("--seed", type=int, default=0)
     a = p.parse_args()
     for path in (GROUND, COVER):
@@ -273,19 +291,8 @@ def main():
     velocity_table(plots)
 
     rng = random.Random(a.seed)
-    lon, lat = [flood_common.AOI[0], flood_common.AOI[2]], [flood_common.AOI[1], flood_common.AOI[3]]
-
-    def anywhere():
-        x, y = transform("EPSG:4326", CRS, [rng.uniform(*lon)], [rng.uniform(*lat)])
-        return x[0], y[0]
-
     with rasterio.open(COVER) as cover:
-        def crop(geom):
-            if not in_aoi(geom, max(RADII)):
-                return None
-            share = cropland_of(geom, cover)
-            return {"cropland": share, **measure(geom, band, tf)} if share >= CROP_MIN else None
-        fields, tries = random_squares(a.n, rng, anywhere, crop)
+        fields, tries = cropland_squares(rng, a.n, band, tf, cover)
     unknown = sum(not f["measured"] for f in fields)
     own = sum(f["own"] > 0 for f in fields)
     print(f"\nPart 2: {len(fields)} random cropland squares ({tries} tries)")
