@@ -1,6 +1,6 @@
 # Would a "ground nearby" line help? (better ground motion, step 1)
 
-Date: 4 Dec 2026. Measured, not decided: decisions live in [architecture.md](../../architecture.md). Step 2 (Calibrated points) isn't done yet.
+Date: 4 Dec 2026. Measured, not decided: decisions live in [architecture.md](../../architecture.md). Step 2 (Calibrated points) is in [ground-calibrated.md](ground-calibrated.md).
 
 Script: `uv run python checks/ground_nearby/nearby.py` (`--seed 0`, the default). Data: `ground.tif` (EGMS Ortho vertical, release 2020-2025) and `worldcover.tif` (ESA WorldCover 2021). No download.
 
