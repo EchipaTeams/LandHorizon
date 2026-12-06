@@ -3,9 +3,8 @@
 # docs/evidence-request.md, "Deployment").
 # Settings come from .env (gitignored; copy .env.example). Start: docker compose up -d --build
 
-# Log rotation for both services. The logs can hold visitors' IPs: the rate limiter logs them on a 429, and
-# Caddy's error log can on a 502. So they're capped at 3 files of 10 MB each per service (the oldest is
-# deleted) and gone when the VM is (docs/architecture.md, Hosting).
+# Log rotation for both services: the logs can hold visitors' IPs (the rate limiter logs them on a 429), so they're capped at 3 files of 10 MB each per
+# service (the oldest is deleted) and gone when the VM is (docs/architecture.md, Hosting).
 x-logging: &logging
   driver: json-file
   options:
