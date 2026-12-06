@@ -225,8 +225,8 @@ def match(items, overall):
 
 
 def self_check():
-    """A 100 m plot on one cell, every cell with data: the cells within 100 m of its edge are the 8 around it
-    plus the 4 two steps away along the axes (150 m is too far, 100 m from the edge is 150 m from centre)."""
+    """A 100 m plot on one cell, every cell with data: the count of cells within 250 m of its edge
+    matches a brute-force count of cell centres."""
     tf = rasterio.transform.from_origin(0, 2000, 100, 100)
     r = measure(square(1050, 1050, 100), np.zeros((20, 20), dtype="float32"), tf)
     ring = r["near"][250][0].size
