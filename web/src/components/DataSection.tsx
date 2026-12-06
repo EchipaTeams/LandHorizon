@@ -258,8 +258,8 @@ export function DataSection() {
       n: count(plot, DEM),
       unit: 'height cells',
       name: 'Copernicus DEM',
-      kind: 'height above the river',
-      use: 'Terrain height every 30 m, compared with the level of the nearest river.',
+      kind: 'height above the nearest stream',
+      use: 'Terrain height every 30 m, compared with the nearest stream or drainage channel.',
       swatch: <rect x={2} y={2} width={12} height={12} rx={1.5} fill="url(#dt-key-dem)" />,
     },
     {

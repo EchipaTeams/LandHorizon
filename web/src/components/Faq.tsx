@@ -24,8 +24,12 @@ const FAQ = [
     a: 'No. LandHorizon helps you decide early, before you spend money on a plot. If you go ahead and build, you will still need a proper study and survey on site.',
   },
   {
+    q: 'Can I check several plots?',
+    a: 'Yes. Check each plot you are considering: every one gets its own report. If a plot is flagged, LandHorizon suggests similar plots nearby to check next.',
+  },
+  {
     q: 'Can I keep and share the report?',
-    a: 'Yes. Every report can be saved as a PDF to send to a notary, a bank or a builder. With an account, your reports stay in one place.',
+    a: 'Yes. Every report can be saved as a PDF to send to your partners, a bank or a design team. With an account, your reports stay in one place.',
   },
 ]
 
@@ -61,6 +65,11 @@ export function Faq() {
               <p className="max-w-[40rem] pb-7 pr-12 leading-relaxed text-ink-soft">{a}</p>
             </details>
           ))}
+          {/* The same words as the report and the PDF (DISCLAIMER in report/Answers.tsx, on feat/legal-texts) */}
+          <p className="mt-6 max-w-[40rem] text-[0.8125rem] leading-relaxed text-ink-mute">
+            Informational demo, not professional advice, no guarantee. Not flagged doesn't mean safe. Check with the
+            authorities or an expert before buying or building.
+          </p>
         </div>
       </div>
     </section>

@@ -126,7 +126,7 @@ export function terrain(e: Evidence): Answer {
   return {
     status: 'measured',
     value: `${e.terrain.hand_m} m`,
-    lines: ['How high the plot sits above the nearest stream or river.', ...why],
+    lines: ['How high the plot sits above the nearest stream or drainage channel.', ...why],
     source,
   }
 }

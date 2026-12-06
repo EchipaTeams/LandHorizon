@@ -143,22 +143,22 @@ function MovementVisual() {
 }
 
 function HeightVisual() {
-  // Cross-section: river on the left, bank rising to the plot on the right.
+  // Cross-section: stream on the left, bank rising to the plot on the right.
   const ground =
     'M0,150 C40,150 60,152 84,156 L118,156 C140,156 150,140 176,124 C214,100 250,96 290,92 C330,88 360,86 400,85 L480,84'
   return (
-    <Card title="Height above the nearest river">
+    <Card title="Height above the nearest stream">
       <div className="mt-5 flex items-end justify-between gap-4">
         <p className="font-display text-[1.875rem] leading-none sm:text-[2.25rem]">
           <span className="tabular">+2.4</span> <span className="text-[1.25rem]">m</span>
         </p>
         <p className="whitespace-nowrap text-right text-[0.8125rem] leading-snug text-ink-mute">
-          River is
+          Stream is
           <br />
           <span className="tabular font-medium text-forest">380 m</span> away
         </p>
       </div>
-      <svg viewBox="0 0 480 190" className="mt-4 w-full" role="img" aria-label="Cross-section: the sample plot sits 2.4 metres above the river's normal level, 380 metres from the river.">
+      <svg viewBox="0 0 480 190" className="mt-4 w-full" role="img" aria-label="Cross-section: the sample plot sits 2.4 metres above the nearest stream's normal level, 380 metres from the stream.">
         <defs>
           {/* Survey-drawing hatch for the ground, like an engineer's cross-section */}
           <pattern id="soil-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -167,10 +167,10 @@ function HeightVisual() {
         </defs>
         <path d={`${ground} L480,190 L0,190 Z`} fill="#f3efe5" />
         <path d={`${ground} L480,190 L0,190 Z`} fill="url(#soil-hatch)" />
-        {/* river */}
+        {/* stream */}
         <path className="height-water" d="M0,132 L112,132 L118,156 C90,156 50,152 0,150 Z" fill="#9cc0da" />
         <line x1="0" x2="480" y1="132" y2="132" stroke="#3f7fb0" strokeDasharray="3 4" strokeOpacity="0.8" />
-        <text x="8" y="124" fontSize="11" fill="#2b5f86">normal river level</text>
+        <text x="8" y="124" fontSize="11" fill="#2b5f86">normal stream level</text>
         <path d={ground} fill="none" stroke="#0d2e23" strokeOpacity="0.55" strokeWidth="1.5" />
         {/* plot */}
         <path className="height-plot" d="M330,88 C360,86 380,85.5 420,84.8" fill="none" stroke="#9bd12a" strokeWidth="7" strokeLinecap="round" />
@@ -281,11 +281,11 @@ const CHECKS: {
   {
     id: 'height',
     icon: Mountains,
-    nav: 'Height above river',
+    nav: 'Height above stream',
     chip: 'Height',
-    title: 'How high above the river?',
-    body: 'Using the Copernicus elevation model, we compare your plot with the nearest river, so you know how much margin there is when the water rises.',
-    points: ['Height in metres above the river', 'Distance to the nearest river'],
+    title: 'How high above the nearest stream?',
+    body: 'Using the Copernicus elevation model, we measure the height above the nearest stream or drainage channel, so you know how much margin there is when the water rises.',
+    points: ['Height in metres above the nearest stream', 'Distance to that stream'],
     Visual: HeightVisual,
     photo: '/images/checks-height.webp',
   },
@@ -398,7 +398,7 @@ const PLOT_POINTS = '1888,705 2075,740 1445,1330 1262,1312'
 const NOTES: Record<string, { q: string; a: string; how: string }> = {
   flood: { q: 'Has it flooded?', a: 'Yes, twice.', how: 'Each square is one month. Blue means the radar saw standing water.' },
   movement: { q: 'Is the ground sinking?', a: 'Barely.', how: 'The line is the ground since 2016. About 1 mm down a year counts as stable.' },
-  height: { q: 'Is it high enough?', a: '2.4 m above the river.', how: 'A side view: the river on the left, your plot on the right.' },
+  height: { q: 'Is it high enough?', a: '2.4 m above the nearest stream.', how: 'A side view: the stream on the left, your plot on the right.' },
   future: { q: 'Will it happen again?', a: 'Flooding is possible.', how: 'The bar shows how likely each one is: low, medium or high.' },
 }
 
@@ -451,7 +451,7 @@ function SampleSheet() {
               A plot of <span className="tabular font-medium text-forest">2.2 ha</span> in the Galați pilot area.
             </p>
             <p className="mt-4 max-w-[36rem] text-[1.0625rem] leading-relaxed">
-              Flooded in 2 of the last 10 years. The ground is stable. The plot sits 2.4 m above the nearest river.
+              Flooded in 2 of the last 10 years. The ground is stable. The plot sits 2.4 m above the nearest stream.
             </p>
             <p className="mt-2 text-[0.8125rem] font-medium text-green-mid">Records 2016 to 2025 from Sentinel-1, a European radar satellite that sees through cloud, and the EU ground and elevation maps</p>
           </div>
@@ -658,7 +658,7 @@ export function Checks() {
               </div>
             </div>
             <p className="mt-3 text-[0.9375rem] leading-relaxed">
-              Flooded in 2 of the last 10 years. The ground is stable. The plot sits 2.4 m above the nearest river.
+              Flooded in 2 of the last 10 years. The ground is stable. The plot sits 2.4 m above the nearest stream.
             </p>
           </div>
 

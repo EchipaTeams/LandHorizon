@@ -1,6 +1,6 @@
 import { Broadcast, Mountains, ArrowsVertical } from '@phosphor-icons/react'
 
-/* Radar (flood, via Copernicus GFM), EGMS (vertical ground movement), Copernicus DEM (height above river) */
+/* Radar (flood, via Copernicus GFM), EGMS (vertical ground movement), Copernicus DEM (height above the nearest stream or drainage channel) */
 const ICONS = [Broadcast, ArrowsVertical, Mountains]
 
 /** Directly under the hero: where the answers come from, in one line. */

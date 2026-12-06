@@ -21,7 +21,7 @@ const STEPS = [
   {
     icon: Polygon,
     title: 'Outline your plot',
-    body: 'Find the land on the map and click around its edges. Any shape works, from a small building lot to a whole farm field.',
+    body: 'Find the land on the map and click around its edges. Any shape works, from a single building lot to a whole solar park site.',
     short: 'Press Draw and click the corners of your land. Any shape works.',
   },
   {
@@ -33,7 +33,7 @@ const STEPS = [
   {
     icon: FilePdf,
     title: 'Read your summary',
-    body: 'Four plain answers with their sources and dates. Save it as a PDF for your notary, bank or builder.',
+    body: 'Four plain answers with their sources and dates. Save it as a PDF for your partners, bank or design team.',
     short: 'Plain answers with their sources and dates. Save it as a PDF.',
   },
 ]
