@@ -21,6 +21,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/flood-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Flood Map
+         * @description Where on the plot water was seen, date by date, by /evidence's own rules (flood_pixels()).
+         *
+         *     Each pixel counts whole: a pixel the plot only touches is drawn in full, so the shapes can reach a few metres past
+         *     the plot's edge. GFM maps floods at 20 m; flood_gfm.tif stores them on a 10 m grid.
+         */
+        post: operations["flood_map_flood_map_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/similar": {
         parameters: {
             query?: never;
@@ -92,6 +115,67 @@ export interface components {
              */
             period_end: string;
         };
+        /**
+         * FloodArea
+         * @description GeoJSON Feature: the plot's observed pixels seen wet on one flood date, each pixel's whole 10 m square.
+         */
+        FloodArea: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "Feature";
+            geometry: components["schemas"]["MultiPolygon"];
+            properties: components["schemas"]["FloodAreaProperties"];
+        };
+        /** FloodAreaProperties */
+        FloodAreaProperties: {
+            /** Index */
+            index: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Wet Fraction */
+            wet_fraction: number;
+            /** Cropland Share */
+            cropland_share: number | null;
+        };
+        /**
+         * FloodAreas
+         * @description GeoJSON FeatureCollection, one feature per flood date, oldest first.
+         */
+        FloodAreas: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "FeatureCollection";
+            /** Features */
+            features: components["schemas"]["FloodArea"][];
+        };
+        /** FloodMap */
+        FloodMap: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "measured" | "unknown";
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            floods: components["schemas"]["FloodAreas"];
+            not_seen: components["schemas"]["MultiPolygon"] | null;
+            permanent_water: components["schemas"]["MultiPolygon"] | null;
+        };
         /** Ground */
         Ground: {
             /**
@@ -128,6 +212,22 @@ export interface components {
             nearest: components["schemas"]["Nearest"][];
             residential: components["schemas"]["Verdict"];
             industrial: components["schemas"]["Verdict"];
+        };
+        /**
+         * MultiPolygon
+         * @description GeoJSON MultiPolygon, WGS84 lon/lat: a MapLibre geojson source takes it as is.
+         */
+        MultiPolygon: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "MultiPolygon";
+            /** Coordinates */
+            coordinates: [
+                number,
+                number
+            ][][][];
         };
         /** Nearest */
         Nearest: {
@@ -273,6 +373,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Evidence"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    flood_map_flood_map_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Polygon"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FloodMap"];
                 };
             };
             /** @description Validation Error */
