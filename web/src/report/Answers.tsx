@@ -4,7 +4,7 @@ import { ANSWERS, day, floodGrid, formatHa, locationShort, locationVerdict, mean
 import { Fold, StatusChip } from './Bits'
 import type { Report } from '../lib/account'
 import { GroundChart, HeightChart } from './Charts'
-import { FloodCard, type Floods } from './Floods'
+import { FloodStrip, type Floods } from './Floods'
 import { LocationBody } from './Location'
 import type { Use } from './ReportPage'
 import { at, card, outlineBtn, longDate } from './ui'
@@ -41,7 +41,8 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
         {ANSWERS.map(({ id, question, of }, i) => {
           const a = of(d)
           return (
-            <Shelf key={id} id={id} q={question} answer={a.status === 'unknown' ? 'Not measured here' : a.value} status={statusOf(id, d, a)} delay={80 + i * 50}>
+            <Shelf key={id} id={id} q={question} answer={a.status === 'unknown' ? 'Not measured here' : a.value} status={statusOf(id, d, a)} delay={80 + i * 50}
+              extra={id === 'flood' && <FloodStrip d={d} floods={floods} onToggle={onFloods} />}>
               <AnswerBody a={a} visual={<AnswerVisual id={id} d={d} />} />
             </Shelf>
           )
@@ -49,7 +50,6 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
         {/* Reports saved before 6 Dec 2026 have no location */}
         {d.location && <LocationShelf loc={d.location} use={use} />}
       </ul>
-      <FloodCard d={d} floods={floods} onToggle={onFloods} />
       <Meaning d={d} />
       <div style={at(300)} className="lh-fade mt-6">
         <button type="button" onClick={onDraw} className={`${outlineBtn} w-full`}>Check another plot</button>
@@ -79,7 +79,7 @@ function LocationShelf({ loc, use }: { loc: Location; use: Use }) {
 /** A question that opens like a shelf: the row is the button, the detail slides down under it (grid rows 0fr → 1fr,
  *  the Audience cards' trick, so no height is measured). Each opening remounts the detail, so its chart plays again.
  *  CSS only, "Report shelves" in styles.css; reduced motion opens at once. */
-function Shelf({ id, q, answer, status, delay, children }: { id: string; q: string; answer: string; status: Status | null; delay: number; children: ReactNode }) {
+function Shelf({ id, q, answer, status, delay, extra, children }: { id: string; q: string; answer: string; status: Status | null; delay: number; extra?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const [opened, setOpened] = useState(0)
   return (
@@ -102,6 +102,7 @@ function Shelf({ id, q, answer, status, delay, children }: { id: string; q: stri
           <CaretDown weight="bold" aria-hidden="true" className={`size-4 shrink-0 text-green-mid transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
         </button>
       </h2>
+      {extra}
       <div id={`shelf-${id}`} role="region" aria-label={q} inert={!open} className={`lh-shelf grid ${open ? 'is-open' : ''}`}>
         <div className="min-h-0 overflow-hidden">
           <div key={opened} className="lh-shelf-body border-t border-forest/10 px-4 pb-4 pt-1">{children}</div>

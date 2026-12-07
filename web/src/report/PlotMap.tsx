@@ -16,6 +16,7 @@ import {
 } from 'terra-draw'
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
 import { ArrowUpRight } from '@phosphor-icons/react'
+import { createWater } from './Water'
 import { AREA_BBOX, areaHa, formatHa, insideArea, MAX_HA, type FloodMap, type Polygon } from '../api/display'
 
 setWorkerUrl(workerUrl)
@@ -61,10 +62,9 @@ const lime = '#c5f54a'
 const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf'
 // Dot + survey line + the widest label, plus a margin: room the callout needs to the right of the plot
 const LABEL_W = 310
-// The flood map's layers: two water layers take turns, so one date fades into the next
-const WATER = ['fm-water-a', 'fm-water-b']
-const FM_LAYERS = ['fm-not-seen', 'fm-lake', ...WATER, 'fm-outline']
-const FM_SOURCES = ['fm-days', 'fm-not-seen', 'fm-lake', 'fm-outline']
+// The flood map's map layers; its water is drawn over the map (Water.ts)
+const FM_LAYERS = ['fm-not-seen', 'fm-lake']
+const FM_SOURCES = FM_LAYERS
 const NONE: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 /** Grey hatching for the parts no pass could see: unknown, never dry (the report's hatch, as a map pattern) */
 function hatch() {
@@ -123,7 +123,8 @@ export function PlotMap({
   })
   const [area, setArea] = useState<{ ha: number; done: boolean; inside: boolean; flip: boolean } | null>(null)
   const lastRing = useRef<number[][] | null>(null)
-  const front = useRef(0) // which of the two water layers shows the current flood date
+  const waterSvg = useRef<SVGSVGElement>(null)
+  const water = useRef<ReturnType<typeof createWater>>(null)
   // Bumped when a plot is finished or shown, so its callout draws itself once (not on every edit drag)
   const [drawn, setDrawn] = useState(0)
 
@@ -279,7 +280,9 @@ export function PlotMap({
     })
     map.current = m
     draw.current = td
+    water.current = createWater(m, waterSvg.current!)
     return () => {
+      water.current?.clear()
       td.stop()
       m.remove()
     }
@@ -375,42 +378,21 @@ export function PlotMap({
       for (const id of FM_LAYERS) if (m.getLayer(id)) m.removeLayer(id)
       for (const id of FM_SOURCES) if (m.getSource(id)) m.removeSource(id)
       labelEl.style.visibility = fm ? 'hidden' : '' // the player names what is on the map; the plot's label would sit under it
-      if (!fm) return
+      if (!fm) return water.current!.clear()
       if (!m.hasImage('fm-hatch')) m.addImage('fm-hatch', hatch(), { pixelRatio: 2 })
-      m.addSource('fm-days', { type: 'geojson', data: fm.floods as GeoJSON.FeatureCollection })
       m.addSource('fm-not-seen', { type: 'geojson', data: fm.not_seen ?? NONE })
       m.addSource('fm-lake', { type: 'geojson', data: fm.permanent_water ?? NONE })
-      m.addSource('fm-outline', { type: 'geojson', data: plot })
-      // Above the plot's lime fill (it would tint the water green), under a fresh copy of its outline: the water's 10 m
-      // squares can reach a few metres past the plot's edge
+      // Above the plot's lime fill, which would tint them green; the water itself is drawn over the map (Water.ts)
       m.addLayer({ id: 'fm-not-seen', type: 'fill', source: 'fm-not-seen', paint: { 'fill-pattern': 'fm-hatch' } })
       m.addLayer({ id: 'fm-lake', type: 'fill', source: 'fm-lake', paint: { 'fill-color': '#d7e6f1', 'fill-opacity': 0.85 } })
-      const fade = matchMedia('(prefers-reduced-motion: no-preference)').matches ? 450 : 0
-      WATER.forEach((id, i) =>
-        m.addLayer({
-          id,
-          type: 'fill',
-          source: 'fm-days',
-          filter: ['==', ['get', 'index'], 0],
-          paint: { 'fill-color': '#3f7fb0', 'fill-outline-color': 'rgba(215,230,241,0.5)', 'fill-opacity': i === 0 ? 0.9 : 0, 'fill-opacity-transition': { duration: fade, delay: 0 } },
-        }),
-      )
-      m.addLayer({ id: 'fm-outline', type: 'line', source: 'fm-outline', paint: { 'line-color': lime, 'line-width': 2.5 } })
-      front.current = 0
+      water.current!.show(fm, plot)
       const lons = plot.coordinates[0].map((p) => p[0])
       const lats = plot.coordinates[0].map((p) => p[1])
-      // Room at the bottom for the player, on the right for the plot's label
-      m.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: { top: 120, bottom: 240, left: 140, right: 140 }, maxZoom: 17.5 })
+      // The plot right of the date (top left), above the timeline (bottom)
+      m.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: { top: 110, bottom: 200, left: 430, right: 100 }, maxZoom: 17.5 })
     },
     floodDay(index) {
-      const m = map.current!
-      if (!m.getLayer(WATER[0])) return
-      // The hidden layer takes the new date, then the two swap opacity
-      const back = 1 - front.current
-      m.setFilter(WATER[back], ['==', ['get', 'index'], index])
-      m.setPaintProperty(WATER[back], 'fill-opacity', 0.9)
-      m.setPaintProperty(WATER[front.current], 'fill-opacity', 0)
-      front.current = back
+      water.current!.day(index)
     },
     async setLayer(layer) {
       const m = map.current!
@@ -430,6 +412,7 @@ export function PlotMap({
   return (
     <>
       <div ref={box} className="size-full" />
+      <svg ref={waterSvg} aria-hidden="true" style={{ display: 'none' }} className="pointer-events-none absolute inset-0 size-full" />
       {area &&
         createPortal(
           // Like the hero's callouts: the corner pings, the survey line draws out, then the label rises in

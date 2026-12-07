@@ -1069,3 +1069,10 @@
     opacity: 0;
   }
 }
+
+/* Flood map (report/Floods.tsx): the year rolls digit by digit to the next flood date */
+@media (prefers-reduced-motion: no-preference) {
+  .lh-reel {
+    transition: transform 900ms var(--ease-out-expo);
+  }
+}
