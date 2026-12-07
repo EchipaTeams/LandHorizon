@@ -244,6 +244,52 @@ def test_partly_permanent_water(layers, monkeypatch):
     assert (flood["status"], flood["flood_dates"]) == ("measured", ["2024-09-14"])
 
 
+def box(geometry):
+    """(west, south, east, north) of a GeoJSON MultiPolygon."""
+    lon, lat = np.array([p for polygon in geometry["coordinates"] for ring in polygon for p in ring]).T
+    return lon.min().round(6), lat.min().round(6), lon.max().round(6), lat.max().round(6)
+
+
+def test_flood_map(layers, monkeypatch):
+    big = square(28.0002, 45.4002, d=0.0045)  # cols 0-4, rows 5-9: all seen, all wet on 14 Sept
+    m = client.post("/flood-map", json=big).json()
+    assert (m["status"], m["period_start"], m["period_end"]) == ("measured", "2024-01-01", "2024-12-31")
+    assert (m["not_seen"], m["permanent_water"]) == (None, None)
+    (sept14,) = m["floods"]["features"]
+    assert sept14["properties"] == {"index": 0, "date": "2024-09-14", "wet_fraction": 1.0, "cropland_share": 1.0}
+    assert box(sept14["geometry"]) == (28.0, 45.4, 28.005, 45.405)  # the 5x5 pixels, whole
+
+    # The same dates, order and cropland shares as /evidence, also when a second date appears (1 % rule): oldest
+    # first, and each date's shape is only that day's pixels (21 Sept: the one pixel at col 4, row 5).
+    monkeypatch.setattr(main, "FLOOD_DATE_MIN_SHARE", 0.01)
+    features = client.post("/flood-map", json=big).json()["floods"]["features"]
+    flood = client.post("/evidence", json=big).json()["flood"]
+    assert [f["properties"]["date"] for f in features] == flood["flood_dates"] == ["2024-09-14", "2024-09-21"]
+    assert [f["properties"]["cropland_share"] for f in features] == flood["cropland_share"]
+    assert [f["properties"]["index"] for f in features] == [0, 1]
+    assert box(features[1]["geometry"]) == (28.004, 45.404, 28.005, 45.405)
+    assert features[1]["properties"]["wet_fraction"] == 0.04
+    monkeypatch.setattr(main, "FLOOD_DATE_MIN_SHARE", 0.05)
+
+    # The unknown rule: nothing seen -> unknown, no flood shape, and the unseen part is drawn as not seen, never dry.
+    unseen = client.post("/flood-map", json=RIGHT).json()
+    assert (unseen["status"], unseen["floods"]["features"], unseen["permanent_water"]) == ("unknown", [], None)
+    assert box(unseen["not_seen"])[0] >= 28.005  # the plot's pixels, all in the never-seen right half
+
+    # A lake never seen flooded is permanent water, not "not seen".
+    monkeypatch.setattr(main, "FLOOD_PATH", flood_file(layers / "dry.tif", {"2024-09-14T04": np.zeros((10, 10), bool)}))
+    with rasterio.open(layers / "worldcover.tif", "r+") as dst:
+        dst.write(np.full((1, 10, 10), main.PERMANENT_WATER, "uint8"))
+    lake = client.post("/flood-map", json=LEFT).json()
+    assert (lake["status"], lake["not_seen"], lake["floods"]["features"]) == ("unknown", None, [])
+    assert lake["permanent_water"] is not None
+
+    # Errors as /evidence: outside the area 422, a missing layer 503.
+    assert client.post("/flood-map", json=square(28.0095, 45.401)).status_code == 422
+    monkeypatch.setattr(main, "FLOOD_PATH", layers / "missing.tif")
+    assert client.post("/flood-map", json=LEFT).status_code == 503
+
+
 def test_cropland_layer_missing_is_503(layers, monkeypatch):
     monkeypatch.setattr(main, "WORLDCOVER_PATH", layers / "missing.tif")
     r = client.post("/evidence", json=LEFT)

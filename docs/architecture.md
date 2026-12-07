@@ -54,7 +54,7 @@ v0.2 (10 Nov 2026) set these numbers with the **dry-date test**. That test runs 
   - **`flood_gfm.tif` has no overviews** (26 Nov 2026, F3; approved by the lead in PR #23, 27 Nov, as no code of ours reads overviews). It's still a COG, tiled with the index first, and the values don't change.
     - **Why:** at the 10-year size (~1,200 bands, synthetic test), GDAL's overview step at the end of `flood_gfm.py` ran over 49 min on one core without finishing; without overviews the COG copy took 5.7 min ([flood-validation.md](flood-validation.md#flood-history-2015--13-apr-2025-f3-26-nov-2026)). The real build (27 Nov, 948 bands) wrote the whole file in 2 min 56 s, 81.4 MB.
     - **Nothing needs them today:** `api/main.py` reads full-resolution windows only. The old overviews were cubic-resampled, which means nothing on 0/1 flood bands and pass counts.
-    - **When to revert:** if TiTiler or any map view of the flood layer is added (it would read overviews when zoomed out).
+    - **When to revert:** if TiTiler or any map view of the whole flood layer is added (it would read overviews when zoomed out). `POST /flood-map` doesn't need them: it reads full-resolution pixels under one plot, as `/evidence` does.
     - **How to revert:** delete `OVERVIEWS="NONE"` from the `rio_copy` call at the end of `pipeline/flood_gfm.py` (or `git revert` the commit "flood_gfm: write flood_gfm.tif without COG overviews"), then rebuild. Use nearest resampling (`OVERVIEW_RESAMPLING="NEAREST"`), not GDAL's cubic default, and expect the final write to take an hour or more at ~1,200 bands. Faster option: add the overviews afterwards, to a copy of the file, only for the bands the map shows.
   - `hand.tif` and `ground.tif` keep their overviews.
 - **FastAPI, not Django:** Django's strengths (ORM, admin, auth) assume a database we don't have. FastAPI gives us:
@@ -187,6 +187,17 @@ Rules:
 - the `candidates/` folder in the server's data folder (`CANDIDATES_DIR`)
 - a `/similar` rewrite in the website's `vercel.json`
 
+## The flood map (`POST /flood-map`)
+**Added 7 Dec 2026 (Sover), a contract addition:** `/evidence` doesn't change. After the feature freeze of 6 Dec: the lead decides whether it ships.
+- **What it does:** shows **where on the plot** water was seen, one flood date at a time, so the website can step through the floods in time order with previous / next buttons.
+- **Request:** the same `Polygon` as `/evidence`.
+- **Response** (`FloodMap` in `api/main.py`): `floods`, a GeoJSON FeatureCollection with one MultiPolygon per flood date, oldest first, each with `index`, `date`, `wet_fraction` and `cropland_share`; `not_seen` (unknown, never dry) and `permanent_water` as MultiPolygons; `status` and the period, as in `/evidence`. GeoJSON so MapLibre draws it as it comes.
+- **One set of rules:** `flood()` and `flood_map()` both use `flood_pixels()`, so the map's dates, order and cropland shares are exactly the report's (`api/test_plots.py` checks it on the 29 sample plots).
+- **Not a map overlay:** it is vector, per plot, from full-resolution pixels; no TiTiler, no tiles, and `flood_gfm.tif` needs no overviews for it.
+- **Cost:** 0.1–0.9 s and 0.3–55 kB on the sample plots. It shares `/evidence`'s rate limit in the Caddyfile.
+- **Limits:** the shapes are whole 10 m pixels (GFM's own resolution is 20 m), so they're good to about 20 m and can reach a few metres past the plot's edge.
+- **For the website:** what to build, and how, is in [evidence-request.md](evidence-request.md#the-flood-map-where-on-the-plot-date-by-date-post-flood-map). It needs a `/flood-map` rewrite in `vercel.json` and in the Vite dev proxy.
+
 ## Data and updates
 - `data/raw/` and `data/processed/` are gitignored. The files the API reads (the COGs `hand.tif`, `flood_gfm.tif`, `ground.tif`, `worldcover.tif`, and since 5 Dec 2026 `location.json`) are shared on the **team Drive**: copy them into `data/processed/`. The API answers 503 while one is missing, so this is the first step after cloning (README, *Run it*). It matters most for `ground.tif`: EGMS needs a login and can't be scripted. `worldcover.tif` (public data, a few seconds to build, ~2 MB) is rebuilt with `pipeline/worldcover.py` whenever the flood grid changes. `location.json` needs no account: `uv run python pipeline/location.py` downloads OpenStreetMap once and builds it. The `candidates/` folder (for `/similar`, one file a square size) is on the Drive too; rebuild it with `pipeline/candidates.py` whenever any of the four COGs or a rule in `api/main.py` changes. `/similar` answers 503 without it.
 - `data/sample/` is committed (small files only): the 29 test plots. `api/test_main.py` builds its own tiny rasters, so `uv run pytest` passes on a clean clone; `api/test_plots.py` is skipped until the four COGs and `location.json` are in place.
@@ -216,7 +227,7 @@ Rules:
 ```
 LandHorizon/
 ├── api/                         backend: FastAPI
-│   ├── main.py                  evidence contract (Pydantic) + POST /evidence and POST /similar; TiTiler mounts here later
+│   ├── main.py                  evidence contract (Pydantic) + POST /evidence, POST /similar and POST /flood-map; TiTiler mounts here later
 │   ├── test_main.py             tests
 │   └── test_plots.py            the 29 test plots against the real layers (skipped without all four COGs and location.json); prints the data-test table
 ├── pipeline/                    batch jobs, run ahead of time, never while a user waits

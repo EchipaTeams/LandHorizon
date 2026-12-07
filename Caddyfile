@@ -1,13 +1,13 @@
 # The API's public address. SITE_ADDRESS comes from .env: ":80" locally (plain HTTP), the API's domain on the
 # server (api.landhorizon.eu), for which Caddy gets an HTTPS certificate by itself. The website is not served
-# here: it runs on Vercel, which forwards /evidence and /similar to this address server to server (no CORS).
+# here: it runs on Vercel, which forwards /evidence, /similar and /flood-map to this address server to server (no CORS).
 {$SITE_ADDRESS}
 
 encode gzip
 
-# The evidence request and better plots nearby, rate-limited together: each takes ~1.5-2.5 s on one worker, so
-# they share one budget per visitor and one for everyone.
-@checks path /evidence /similar
+# The evidence request, better plots nearby and the flood map, rate-limited together: each takes up to ~1.5-2.5 s
+# on one worker, so they share one budget per visitor and one for everyone.
+@checks path /evidence /similar /flood-map
 handle @checks {
 	rate_limit {
 		# Per visitor. Behind Vercel's rewrite every request comes from Vercel, which puts the visitor's IP

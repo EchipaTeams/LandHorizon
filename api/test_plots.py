@@ -117,6 +117,17 @@ def test_unseen_plot_is_unknown(plot):
     assert evidence(plot)["flood"]["status"] == "unknown"
 
 
+@pytest.mark.parametrize("plot", by_name())
+def test_flood_map_matches_the_report(plot):
+    """The map steps through exactly the report's flood dates, oldest first, with the same cropland shares."""
+    flood, m = evidence(plot)["flood"], client.post("/flood-map", json=plot["geometry"]).json()
+    props = [f["properties"] for f in m["floods"]["features"]]
+    assert m["status"] == flood["status"]
+    assert [p["date"] for p in props] == flood["flood_dates"] and [p["index"] for p in props] == list(range(len(props)))
+    assert [p["cropland_share"] for p in props] == flood["cropland_share"]
+    assert flood["status"] == "measured" or m["not_seen"] or m["permanent_water"]  # unknown is drawn, never blank
+
+
 @pytest.mark.xfail(strict=True, reason="known GFM false alarm on tilled fields, 30 Apr / 1 May 2024")
 @pytest.mark.parametrize("plot", by_name("spring_false_alarm"))
 def test_no_flood_date_in_the_spring_no_flood_window(plot):
