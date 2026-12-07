@@ -1,7 +1,7 @@
 import { Logo } from '../components/Logo'
 import { ANSWERS, formatHa, periods, summary } from '../api/display'
 import type { Report } from '../lib/account'
-import { AnswerCard, AnswerVisual, OverallVerdict } from './Answers'
+import { AnswerCard, AnswerVisual, DISCLAIMER, OverallVerdict } from './Answers'
 import { longDate } from './ui'
 
 /** The PDF: one A4 page, shown only when printing (Felt's print layout: logo, map, legend, sources) */
@@ -19,7 +19,7 @@ export function PrintSheet({ image, report }: { image: string; report: Report })
           MOCK DATA: not a real answer. This report was made in developer mock mode.
         </p>
       )}
-      <div className="mt-4 grid grid-cols-[62mm_1fr] gap-5">
+      <div className="mt-3 grid grid-cols-[56mm_1fr] gap-5">
         <figure className="break-inside-avoid">
           {/* Square like the map snapshot, so the plot is never cropped */}
           <img id="print-map" src={image} alt="Satellite image of the plot with its outline in lime" className="aspect-square w-full rounded-md object-cover" />
@@ -35,24 +35,24 @@ export function PrintSheet({ image, report }: { image: string; report: Report })
           <p className="mt-4 text-[0.9375rem] leading-relaxed">{summary(data)}</p>
           <p className="mt-2 text-[0.75rem] font-medium text-green-mid">{periods(data)}</p>
           <OverallVerdict d={data} className="mt-3 !text-[0.75rem]" />
-          <p className="mt-4 text-[0.625rem] leading-relaxed text-ink-soft">
-            <span className="font-medium text-forest">Plot corners (lat, lon, WGS84):</span>
-            <br />
-            {/* Circles and freehand shapes have dozens of corners: list a few, so the report stays one page */}
-            {corners.slice(0, 8).map((c) => <span key={c} className="tabular block">{c}</span>)}
-            {corners.length > 8 && <span className="block">and {corners.length - 8} more</span>}
+          <p className="tabular mt-3 text-[0.625rem] leading-relaxed text-ink-soft">
+            <span className="font-sans font-medium text-forest">Plot corner (lat, lon, WGS84):</span> {corners[0]}
+            {/* Circles and freehand shapes have dozens of corners: one is enough, the PDF must stay one page */}
+            {corners.length > 1 && ` and ${corners.length - 1} more`}
           </p>
         </div>
       </div>
-      <div className="mt-3 grid grid-cols-[1.5fr_1fr_1fr] gap-2.5 text-[0.75rem] [&_article]:!p-3 [&_article]:!shadow-none [&_article]:border [&_article]:border-forest/15 [&_h2]:!text-[0.8125rem] [&_li]:!text-[0.6875rem] [&_p.font-display]:!text-[1.125rem]">
+      <div className="mt-2 grid grid-cols-[1.5fr_1fr_1fr] gap-2.5 text-[0.75rem] [&_article]:!p-3 [&_article]:!shadow-none [&_article]:border [&_article]:border-forest/15 [&_h2]:!text-[0.8125rem] [&_li]:!text-[0.6875rem] [&_p.font-display]:!text-[1.125rem]">
         {ANSWERS.map(({ id, title, of }) => (
           <AnswerCard key={id} title={title} a={of(data)} visual={<AnswerVisual id={id} d={data} />} />
         ))}
       </div>
-      <footer className="mt-3 border-t border-forest/15 pt-2 text-[0.625rem] leading-relaxed text-ink-mute">
-        LandHorizon is a screening tool, not a geotechnical study or land survey. Unknown means the satellites could not
-        measure it here, never that the plot is safe. Contains modified Copernicus Sentinel data and modified Copernicus
-        Emergency Management Service information (GFM).
+      <footer className="mt-3 border-t border-forest/15 pt-2 text-[0.5625rem] leading-relaxed text-ink-mute">
+        <span className="font-medium text-forest">{DISCLAIMER}</span> Unknown means the satellites could not measure it
+        here. Contains modified Copernicus Sentinel data and Copernicus Emergency Management Service information (GFM);
+        EGMS © European Union, Copernicus Land Monitoring Service, modified; © ESA WorldCover project 2021 (CC BY 4.0);
+        Copernicus DEM © DLR e.V., Airbus Defence and Space GmbH, provided under COPERNICUS by the EU and ESA; ©
+        OpenStreetMap contributors. Not endorsed by the EU or Copernicus.
       </footer>
     </div>
   )

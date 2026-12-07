@@ -159,7 +159,7 @@ export function Footer() {
           <div>
             <Logo className="text-[1.25rem] text-forest" />
             <p className="mt-5 max-w-[24rem] leading-relaxed text-ink-soft">
-              Satellite checks for land in Romania: flood history, ground movement, height above the river, and how
+              Satellite checks for land in Romania: flood history, ground movement, height above the nearest stream, and how
               likely trouble is to come back.
             </p>
           </div>
@@ -195,11 +195,22 @@ export function Footer() {
         </div>
 
         <div className="flex flex-col gap-3 py-8 text-[0.8125rem] leading-relaxed text-ink-mute md:flex-row md:justify-between md:gap-10">
-          <p>
-            Contains modified Copernicus Sentinel data and modified Copernicus Emergency Management Service information
-            (GFM). Photos from Unsplash, credited where shown.
+          <div className="space-y-2">
+            <p>
+              Contains modified Copernicus Sentinel data and modified Copernicus Emergency Management Service information
+              (GFM). Ground motion: European Ground Motion Service, © European Union, Copernicus Land Monitoring Service,
+              EEA; the data were modified (put on a grid). Land cover: © ESA WorldCover project 2021 / Contains modified
+              Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium (CC BY 4.0). Height: Copernicus
+              DEM GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by
+              the European Union and ESA. Street map: © OpenStreetMap contributors, OpenFreeMap. Satellite map: Esri,
+              Maxar, Earthstar Geographics. Photos from Unsplash, credited where shown.
+            </p>
+            <p>LandHorizon is not endorsed by or affiliated with the European Union, the European Commission or Copernicus.</p>
+          </div>
+          <p className="md:shrink-0">
+            Built in the ROSPIN masterclass, software track. © 2026 LandHorizon ·{' '}
+            <a href="/privacy" className="underline underline-offset-2 hover:text-forest">Privacy</a>
           </p>
-          <p className="md:shrink-0">Built in the ROSPIN masterclass, software track. © 2026 LandHorizon</p>
         </div>
       </div>
 

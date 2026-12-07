@@ -2,10 +2,10 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-// /report -> report.html (and /login) locally, like Vercel's cleanUrls in production
+// /report -> report.html (and /login, /privacy) locally, like Vercel's cleanUrls in production
 const cleanUrls = (req: { url?: string }, _res: unknown, next: () => void) => {
   const path = req.url?.split('?')[0]
-  if (path === '/report' || path === '/login') req.url = req.url!.replace(path, `${path}.html`)
+  if (path === '/report' || path === '/login' || path === '/privacy') req.url = req.url!.replace(path, `${path}.html`)
   next()
 }
 
@@ -20,10 +20,10 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       { name: 'clean-urls', configureServer: (s) => void s.middlewares.use(cleanUrls), configurePreviewServer: (s) => void s.middlewares.use(cleanUrls) },
     ],
-    // Three pages: the landing page never loads the map code
+    // Four pages: the landing page never loads the map code
     build: {
       rollupOptions: {
-        input: { main: 'index.html', report: 'report.html', login: 'login.html' },
+        input: { main: 'index.html', report: 'report.html', login: 'login.html', privacy: 'privacy.html' },
         // The map libraries change far less often than our code: their own files stay cached across deploys
         output: { manualChunks: (id) => (id.includes('node_modules/maplibre-gl') ? 'maplibre' : id.includes('node_modules/terra-draw') ? 'terra-draw' : undefined) },
       },
