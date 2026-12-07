@@ -139,6 +139,11 @@ Rules:
 - A plot with no data must come out as unknown, never as low or medium.
 - Contract changes need the lead's review, because they break the frontend.
 
+## The report page (website, 7 Dec 2026, mibu)
+- **Four question rows** ("Has it flooded?", "How high above the nearest stream?", "Is the ground sinking?", "Is the location right for homes/industry?"), each a one-line answer and one status chip (Flagged / Not flagged / Unknown / Measured, `statusOf()` in `web/src/api/display.ts`). Pressing a row opens its detail. The PDF still prints every note and source on one A4 page.
+- **Location:** Homes or Industry (the API's `residential` / `industrial`). No verdict until the user picks once; the pick is remembered in the browser. One distance ruler per kind; users may move a limit (agreed with Matei), and then the website judges with `judge()`, a port of `judge_distances`. `LIMITS` copies the API's constants; a test runs `judge()` against the API's own verdicts, so a changed limit in `api/main.py` fails `npm test`.
+- **Plot size:** the website refuses plots over 100 ha (`MAX_HA`) before any request. The API has no cap yet (plan task 5).
+
 ## Better plots nearby (`POST /similar`)
 **Added 5 Dec 2026, a contract addition:** `/evidence` doesn't change. **Reworked 6 Dec 2026** (Sara, before any merge): the list is "better plots around here", not "similar plots anywhere".
 - **What it does:** after a plot is checked, it lists nearby places a little larger than it with better evidence, for the pre-building pitch ("here are better candidates near this one").

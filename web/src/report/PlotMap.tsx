@@ -16,7 +16,7 @@ import {
 } from 'terra-draw'
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
 import { ArrowUpRight } from '@phosphor-icons/react'
-import { AREA_BBOX, areaHa, formatHa, insideArea, type Polygon } from '../api/display'
+import { AREA_BBOX, areaHa, formatHa, insideArea, MAX_HA, type Polygon } from '../api/display'
 
 setWorkerUrl(workerUrl)
 
@@ -34,8 +34,6 @@ const AREA_RING = [[W, S], [E, S], [E, N], [W, N], [W, S]]
 export type Shape = 'polygon' | 'rectangle' | 'circle' | 'freehand'
 export type Tool = Shape | 'text' | 'edit'
 
-/** Above this a plot was almost certainly drawn while zoomed out (a farm plot is rarely over 100 ha) */
-const LARGE_HA = 100
 /** Field level: below this zoom a field can't be seen, so drawing waits (a first plot drawn at 5 km came out at 400+ ha) */
 export const DRAW_ZOOM = 13
 export type Layer = 'satellite' | 'map'
@@ -379,10 +377,11 @@ export function PlotMap({
               {area.done && !area.inside && (
                 <p className="mt-1 text-[0.8125rem] font-medium leading-snug text-[#9b2018]">Outside the covered area. Draw it inside the dotted line.</p>
               )}
-              {area.inside && area.ha > LARGE_HA && (
-                <p className="mt-1 text-[0.8125rem] leading-snug text-[#9b2018]">Very large. Zoom in and draw just your plot.</p>
+              {/* Live while drawing: the limit shows the moment the shape grows past it */}
+              {area.inside && area.ha > MAX_HA && (
+                <p className="mt-1 text-[0.8125rem] font-medium leading-snug text-[#9b2018]">Too large: the limit is {MAX_HA} ha. Zoom in and draw just your plot.</p>
               )}
-              {area.done && area.inside && canCheck && (
+              {area.done && area.inside && area.ha <= MAX_HA && canCheck && (
                 <button
                   type="button"
                   onClick={onCheck}

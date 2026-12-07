@@ -1,16 +1,19 @@
-import { Fragment, type CSSProperties, type ReactNode } from 'react'
-import { ArrowDown, Waves } from '@phosphor-icons/react'
-import { ANSWERS, day, floodGrid, formatHa, meaning, periods, summary, upper, verdict, VERDICT_LABEL, type Answer, type AnswerId, type Evidence } from '../api/display'
+import { Fragment, useState, type CSSProperties, type ReactNode } from 'react'
+import { CaretDown } from '@phosphor-icons/react'
+import { ANSWERS, day, floodGrid, formatHa, locationShort, locationVerdict, meaning, statusOf, TRACKS, upper, verdict, VERDICT_LABEL, type Answer, type AnswerId, type Evidence, type Location, type Status } from '../api/display'
+import { Fold, StatusChip } from './Bits'
 import type { Report } from '../lib/account'
 import { GroundChart, HeightChart } from './Charts'
+import { LocationBody } from './Location'
+import type { Use } from './ReportPage'
 import { at, card, outlineBtn, longDate } from './ui'
 
 /** The one-line disclaimer (the report and the PDF use these exact words) */
 export const DISCLAIMER =
   "Informational demo, not professional advice, no guarantee. Not flagged doesn't mean safe. Check with the authorities or an expert before buying or building."
 
-/** A finished check: what the satellites saw, the three answers at a glance, then a card each */
-export function ReportView({ report, saved, hint, onRun, onDraw }: { report: Report; saved: boolean; hint: ReactNode; onRun: () => void; onDraw: () => void }) {
+/** A finished check: the buyer's questions answered in one line each, then a card per question with its detail folded */
+export function ReportView({ report, saved, hint, use, onRun, onDraw }: { report: Report; saved: boolean; hint: ReactNode; use: Use; onRun: () => void; onDraw: () => void }) {
   const d = report.data
   return (
     <section aria-label="Report">
@@ -30,36 +33,22 @@ export function ReportView({ report, saved, hint, onRun, onDraw }: { report: Rep
         </p>
       )}
       <h1 className="mt-2 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">What the satellites saw</h1>
-      <p className="mt-3 text-[1.0625rem] leading-relaxed text-ink-soft">{summary(d)}</p>
-      <p className="mt-2 text-[0.8125rem] font-medium text-green-mid">{periods(d)}</p>
-      <OverallVerdict d={d} className="mt-4" />
       </div>
 
-      {/* All three at a glance; the cards below hold the detail */}
-      <ul style={at(80, 8)} className="lh-in mt-5 grid grid-cols-3 divide-x divide-forest/10 rounded-[4px] border border-forest/10 bg-paper/60">
-        {ANSWERS.map(({ id, title, short, of }) => {
+      {/* Every question, answered in a line; press one and its detail opens under it like a shelf */}
+      <ul className="mt-5 space-y-2.5">
+        {ANSWERS.map(({ id, question, of }, i) => {
           const a = of(d)
           return (
-            <li key={id}>
-              <a href={`#answer-${id}`} className="block h-full px-3 py-3 hover:bg-lime/15">
-                <span title={title} className="flex items-center gap-1.5 text-[0.75rem] text-ink-mute">
-                  <span className={`size-1.5 rounded-full ${a.status === 'unknown' ? 'border border-ink-mute' : 'bg-green-mid'}`} aria-hidden="true" />
-                  {short}
-                </span>
-                <span className={`mt-1 block text-[0.9375rem] font-medium leading-snug ${a.status === 'unknown' ? 'text-ink-mute' : ''}`}>{a.value}</span>
-              </a>
-            </li>
+            <Shelf key={id} id={id} q={question} answer={a.status === 'unknown' ? 'Not measured here' : a.value} status={statusOf(id, d, a)} delay={80 + i * 50}>
+              <AnswerBody a={a} visual={<AnswerVisual id={id} d={d} />} />
+            </Shelf>
           )
         })}
+        {/* Reports saved before 6 Dec 2026 have no location */}
+        {d.location && <LocationShelf loc={d.location} use={use} />}
       </ul>
-
-      <div className="mt-6 space-y-4">
-        {ANSWERS.map(({ id, title, of }, i) => (
-          <AnswerCard key={id} id={`answer-${id}`} title={title} a={of(d)} delay={[140, 190, 230][i]} visual={<AnswerVisual id={id} d={d} />} />
-        ))}
-        <LikelihoodCard />
-        <Meaning d={d} />
-      </div>
+      <Meaning d={d} />
       <div style={at(300)} className="lh-fade mt-6">
         <button type="button" onClick={onDraw} className={`${outlineBtn} w-full`}>Check another plot</button>
       </div>
@@ -67,6 +56,56 @@ export function ReportView({ report, saved, hint, onRun, onDraw }: { report: Rep
         {DISCLAIMER} <a href="/privacy" className="underline underline-offset-2 hover:text-forest">Privacy</a>
       </p>
     </section>
+  )
+}
+
+function LocationShelf({ loc, use }: { loc: Location; use: Use }) {
+  const rules = use.track ? use.limits[use.track] : []
+  return (
+    <Shelf
+      id="location"
+      q={use.track ? `Is the location right for ${TRACKS[use.track].toLowerCase()}?` : 'Is the location right?'}
+      answer={locationShort(loc, use.track, rules)}
+      status={use.track && locationVerdict(loc, use.track, rules).status}
+      delay={230}
+    >
+      <LocationBody loc={loc} {...use} />
+    </Shelf>
+  )
+}
+
+/** A question that opens like a shelf: the row is the button, the detail slides down under it (grid rows 0fr → 1fr,
+ *  the Audience cards' trick, so no height is measured). Each opening remounts the detail, so its chart plays again.
+ *  CSS only, "Report shelves" in styles.css; reduced motion opens at once. */
+function Shelf({ id, q, answer, status, delay, children }: { id: string; q: string; answer: string; status: Status | null; delay: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const [opened, setOpened] = useState(0)
+  return (
+    <li id={`answer-${id}`} style={at(delay, 8)} className={`${card} lh-in !p-0`}>
+      <h2 className="font-sans text-[1rem] font-medium tracking-normal">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={`shelf-${id}`}
+          onClick={() => (open ? setOpen(false) : (setOpen(true), setOpened((n) => n + 1)))}
+          className="flex w-full cursor-pointer items-center gap-4 rounded-[4px] px-4 py-3.5 text-left hover:bg-lime/15"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block text-[0.8125rem] font-normal text-ink-mute">{q}</span>
+            <span className={`mt-0.5 block text-[1.0625rem] leading-snug ${status === 'incomplete' ? 'text-ink-soft' : ''}`}>
+              <Rolling text={answer} delay={delay + 120} />
+            </span>
+          </span>
+          {status && <StatusChip status={status} />}
+          <CaretDown weight="bold" aria-hidden="true" className={`size-4 shrink-0 text-green-mid transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </h2>
+      <div id={`shelf-${id}`} role="region" aria-label={q} inert={!open} className={`lh-shelf grid ${open ? 'is-open' : ''}`}>
+        <div className="min-h-0 overflow-hidden">
+          <div key={opened} className="lh-shelf-body border-t border-forest/10 px-4 pb-4 pt-1">{children}</div>
+        </div>
+      </div>
+    </li>
   )
 }
 
@@ -84,38 +123,39 @@ export function OverallVerdict({ d, className = '' }: { d: Evidence; className?:
   )
 }
 
-export function AnswerCard({ id, title, a, delay, visual }: { id?: string; title: string; a: Answer; delay?: number; visual?: ReactNode }) {
-  const unknown = a.status === 'unknown'
+/** An answer's detail: the reason in ink, its chart, then "How we know" (notes + source).
+ *  full: the PDF, where nothing can be opened, prints the notes and source as they are */
+export function AnswerBody({ a, visual, full = false }: { a: Answer; visual?: ReactNode; full?: boolean }) {
   const [reason, ...notes] = a.lines
   const lineCls = 'space-y-1.5 text-[0.8125rem] leading-relaxed text-ink-mute'
+  const detail = (
+    <>
+      {notes.length > 0 && <ul className={lineCls}>{notes.map((l) => <li key={l}>{l}</li>)}</ul>}
+      <span aria-hidden="true" className="dots-x mt-3 block text-green-mid/35" />
+      <p className="mt-2 text-[0.75rem] text-ink-mute">{a.source}</p>
+    </>
+  )
   return (
-    <article id={id} style={delay === undefined ? undefined : at(delay, 14)} className={`${card} ${delay === undefined ? '' : 'lh-in'} scroll-mt-4 break-inside-avoid`}>
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="font-sans text-[1rem] font-medium tracking-normal">{title}</h2>
-        {unknown ? (
-          <span className="rounded-[3px] border border-forest/20 bg-[repeating-linear-gradient(135deg,#e8e2d2_0_3px,transparent_3px_6px)] px-2 py-0.5 text-[0.75rem] font-medium text-ink-soft">
-            Unknown
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 rounded-[3px] border border-forest/20 px-2 py-0.5 text-[0.75rem] font-medium text-ink-soft">
-            <span className="size-1.5 rounded-full bg-green-mid" aria-hidden="true" />
-            Measured
-          </span>
-        )}
-      </div>
-      <p className={`mt-4 font-display text-[2rem] leading-none ${unknown ? 'text-ink-mute' : ''}`}>
-        {delay === undefined ? a.value : <Rolling text={a.value} delay={delay + 120} />}
-      </p>
-      {/* Value → reason (in ink) → the landing's chart for this answer → notes (quieter) → source under the dotted line */}
+    <>
       <ul className={`mt-3 ${lineCls}`}>
-        <li className="text-[0.9375rem] text-forest">{reason}</li>
+        <li className="text-[0.9375rem] text-forest">{reason}</li>{/* a li: the PDF sheet shrinks card lines through li */}
       </ul>
       {visual}
-      <ul className={`mt-2.5 ${lineCls}`}>
-        {notes.map((l) => <li key={l}>{l}</li>)}
-      </ul>
-      <span aria-hidden="true" className="dots-x mt-4 block text-green-mid/35" />
-      <p className="mt-2 text-[0.75rem] text-ink-mute">{a.source}</p>
+      {full ? <div className="mt-2.5">{detail}</div> : <Fold label="How we know">{detail}</Fold>}
+    </>
+  )
+}
+
+/** The PDF's card for one answer: title, status, value, then the whole body */
+export function AnswerCard({ title, a, status, visual }: { title: string; a: Answer; status: Status; visual?: ReactNode }) {
+  return (
+    <article className={`${card} break-inside-avoid`}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-sans text-[1rem] font-medium tracking-normal">{title}</h2>
+        <StatusChip status={status} />
+      </div>
+      <p className={`mt-4 font-display text-[2rem] leading-none ${a.status === 'unknown' ? 'text-ink-mute' : ''}`}>{a.value}</p>
+      <AnswerBody a={a} visual={visual} full />
     </article>
   )
 }
@@ -124,58 +164,33 @@ export function AnswerCard({ id, title, a, delay, visual }: { id?: string; title
 export function AnswerVisual({ id, d }: { id: AnswerId; d: Evidence }) {
   if (id === 'flood') return d.flood.status === 'measured' && d.flood.flooded_fraction != null ? <FloodGrid rows={floodGrid(d.flood)} /> : null
   if (id === 'height') return d.terrain.status === 'measured' && d.terrain.hand_m != null ? <HeightChart m={d.terrain.hand_m} /> : null
-  return <GroundChart rate={d.ground.status === 'measured' ? d.ground.velocity_mm_yr : null} release={d.ground.release} />
+  return d.ground.status === 'measured' ? <GroundChart rate={d.ground.velocity_mm_yr} release={d.ground.release} /> : null
 }
 
-/** "What this means for you": the plain next steps after the cards (critique 2026-11-25), with the screening-tool
- *  limit at reading size instead of only in the footer. Advice, not data: the wording is the team's to approve. */
+/** "What this means for you": the plain next steps after the answers (critique 2026-11-25), closing on the on-site
+ *  check. The screening-tool line is in the panel's footer. Advice, not data: the wording is the team's to approve. */
 function Meaning({ d }: { d: Evidence }) {
+  const lines = meaning(d)
+  const last = lines.at(-1)!
+  // The closing advice: serif, a step bigger, its key phrase in Gambetta italic (one per section, type-colour.md)
+  const [lead, tail] = last.includes('checked on site') ? last.split('checked on site') : [last, null]
   return (
-    <section style={at(310, 14)} className="lh-in pt-4" aria-labelledby="meaning-title">
+    <section style={at(310, 14)} className="lh-in pt-8" aria-labelledby="meaning-title">
       <h2 id="meaning-title" className="text-[1.75rem] leading-tight tracking-[-0.02em]">What this means for you</h2>
       <ul className="mt-3 space-y-2.5 text-[0.9375rem] leading-relaxed text-ink-soft">
-        {meaning(d).map((l, i, all) => (
-          <li key={l} className={`flex gap-3 ${i === all.length - 1 ? 'border-t border-forest/10 pt-3 font-medium text-forest' : ''}`}>
-            {i < all.length - 1 && <span className="mt-[0.6em] size-1.5 shrink-0 rounded-full bg-green-mid" aria-hidden="true" />}
+        {lines.slice(0, -1).map((l) => (
+          <li key={l} className="flex gap-3">
+            <span className="mt-[0.6em] size-1.5 shrink-0 rounded-full bg-green-mid" aria-hidden="true" />
             {l}
           </li>
         ))}
       </ul>
-    </section>
-  )
-}
-
-/** The landing's "Likelihood it happens again" card, empty: the backend's scoring rules aren't set yet (plan L6/L7).
- *  Never a level until the API sends one. */
-function LikelihoodCard() {
-  return (
-    <article style={at(270, 14)} className={`${card} lh-in`}>
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="font-sans text-[1rem] font-medium tracking-normal">Likelihood it happens again</h2>
-        <span className="rounded-[3px] border border-forest/20 bg-[repeating-linear-gradient(135deg,#e8e2d2_0_3px,transparent_3px_6px)] px-2 py-0.5 text-[0.75rem] font-medium text-ink-soft">
-          Not yet
-        </span>
-      </div>
-      <ul className="mt-5 space-y-5">
-        {([['Flooding', Waves], ['Ground movement', ArrowDown]] as const).map(([label, Icon]) => (
-          <li key={label}>
-            <p className="flex items-center gap-2 font-medium text-ink-mute">
-              <Icon weight="bold" className="size-4" aria-hidden="true" />
-              {label}
-            </p>
-            <div className="mt-2.5 grid grid-cols-3 gap-px" role="img" aria-label={`${label}: no likelihood yet`}>
-              {['Low', 'Medium', 'High'].map((l) => (
-                <span key={l} className="flex h-10 items-center justify-center bg-cream text-[0.875rem] font-medium text-ink-mute/70 first:rounded-l-[3px] last:rounded-r-[3px]">{l}</span>
-              ))}
-            </div>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-5 border-t border-forest/10 pt-4 text-[0.8125rem] leading-relaxed text-ink-mute">
-        Not available yet. The rules for this answer are being set with the data team; it fills in here once they are. A
-        likelihood, not a promise.
+      <span aria-hidden="true" className="dots-x mt-6 block text-green-mid/35" />
+      <p className="mx-auto mt-5 max-w-[22ch] text-center font-display text-[1.625rem] leading-[1.15] tracking-[-0.02em] text-balance text-forest">
+        {lead}
+        {tail !== null && <><em className="italic">checked on site</em>{tail}</>}
       </p>
-    </article>
+    </section>
   )
 }
 

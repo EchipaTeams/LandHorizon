@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowLeft, Check as CheckIcon, FilePdf, LinkSimple, SignIn } from '@phosphor-icons/react'
+import { ArrowDown, ArrowLeft, Check as CheckIcon, FilePdf, LinkSimple, MapPin, Mountains, SignIn, Waves } from '@phosphor-icons/react'
 import { Logo } from '../components/Logo'
-import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isPolygon, type Polygon } from '../api/display'
+import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isPolygon, LIMITS, MAX_HA, tooLarge, TRACKS, type Polygon, type Track } from '../api/display'
 import { getEvidence, MOCK, placeName } from '../api/evidence'
 import { currentUser, deleteReport, loadReports, logOut, read, saveReport, write, type Report, type SavedReport } from '../lib/account'
 import { DRAW_ZOOM, PlotMap, type Layer, type PlotMapHandle, type Tool } from './PlotMap'
@@ -12,10 +12,11 @@ import { ReportView } from './Answers'
 import { ArrowButton } from './Buttons'
 import { Help, MyReports, Samples, type Sample } from './Panels'
 import { PrintSheet } from './PrintSheet'
+import { TrackSwitch, type Limits } from './Location'
 import { at, card, outlineBtn } from './ui'
 
 // saved: opened from My reports (shows its date and "Check again") rather than just checked
-type Check = { at: 'idle' } | { at: 'loading' } | { at: 'confirm'; ha: number } | { at: 'error'; message: string } | { at: 'done'; report: Report; saved: boolean }
+type Check = { at: 'idle' } | { at: 'loading' } | { at: 'error'; message: string } | { at: 'done'; report: Report; saved: boolean }
 type View = 'check' | 'samples' | 'help' | 'reports'
 
 const ZOOM_NOTICE = 'Zoom in until you can see your field, then draw. Searching a village takes you there.'
@@ -26,6 +27,16 @@ function loadRecent(): Recent[] {
   const list = read<unknown>(RECENT_KEY, [])
   return Array.isArray(list) ? list.filter((r): r is Recent => isPolygon(r?.plot) && typeof r.ha === 'number' && typeof r.at === 'string') : []
 }
+
+// What the user will build (Location card): the last pick, in this browser only; nothing until they pick once
+const TRACK_KEY = 'landhorizon.track'
+const loadTrack = (): Track | null => {
+  const t = read<unknown>(TRACK_KEY, null)
+  return typeof t === 'string' && Object.hasOwn(TRACKS, t) ? (t as Track) : null
+}
+
+/** The Location card's state, shared by step 3, the report and the PDF */
+export type Use = { track: Track | null; limits: Limits; onTrack: (t: Track) => void; onLimits: (l: Limits) => void }
 
 export function ReportPage() {
   const map = useRef<PlotMapHandle>(null)
@@ -46,6 +57,9 @@ export function ReportPage() {
   const [user, setUser] = useState(currentUser)
   const [reports, setReports] = useState(loadReports)
   const [print, setPrint] = useState<{ image: string; report: Report } | null>(null)
+  const [track, setTrack] = useState(loadTrack)
+  const [limits, setLimits] = useState<Limits>(LIMITS) // moved limits last until the page is left
+  const use: Use = { track, limits, onLimits: setLimits, onTrack: (t) => (setTrack(t), write(TRACK_KEY, t)) }
 
   useEffect(() => {
     fetch('/sample-plots.geojson')
@@ -97,8 +111,7 @@ export function ReportPage() {
     forget()
   }
 
-  /** confirmed: the user already agreed to a plot over 1000 ha */
-  async function run(p: Polygon, confirmed = false) {
+  async function run(p: Polygon) {
     running.current?.abort() // one check at a time: a late answer for the previous plot must never show
     setView('check')
     panel.current?.scrollTo(0, 0)
@@ -106,11 +119,10 @@ export function ReportPage() {
       setCheck({ at: 'error', message: 'This plot is outside the covered area. Draw it inside the Galați pilot area (the clear part of the map).' })
       return
     }
+    // Every way in (drawing, a share link, Recent, a saved report's Check again) passes here
     const ha = areaHa(p.coordinates[0])
-    if (ha > 1000 && !confirmed) {
-      map.current?.setTool(null) // asking only: the plot is visible and stays editable
-      setTool(null)
-      setCheck({ at: 'confirm', ha })
+    if (ha > MAX_HA) {
+      setCheck({ at: 'error', message: tooLarge(ha) })
       return
     }
     map.current?.setTool(null) // leave Edit/Draw: the plot is locked while the check runs
@@ -153,9 +165,9 @@ export function ReportPage() {
     setCheck({ at: 'idle' })
   }
 
-  // Esc also cancels a running check, or the question about a large plot
+  // Esc also cancels a running check
   useEffect(() => {
-    if (check.at !== 'loading' && check.at !== 'confirm') return
+    if (check.at !== 'loading') return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && cancel()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -224,7 +236,7 @@ export function ReportPage() {
 
   return (
     <>
-      {print && <PrintSheet {...print} />}
+      {print && <PrintSheet {...print} track={track} limits={limits} />}
       <div className="flex h-dvh flex-col gap-3 bg-cream p-3 text-forest print:hidden lg:gap-4 lg:p-4">
         {/* Same paper bar as the landing nav once it detaches */}
         <header className="flex h-16 shrink-0 items-center justify-between rounded-[14px] border border-forest/10 bg-paper/90 pl-5 pr-2 shadow-[0_8px_30px_-12px_rgba(8,32,25,0.25)]">
@@ -329,8 +341,9 @@ export function ReportPage() {
                   plot={plot}
                   tool={tool}
                   zoomedIn={zoomedIn}
+                  use={use}
                   onDraw={() => pickTool('polygon')}
-                  onRun={() => plot && run(plot, check.at === 'confirm')}
+                  onRun={() => plot && run(plot)}
                   onSamples={() => setView('samples')}
                   onCancel={cancel}
                 />
@@ -364,11 +377,12 @@ export function ReportPage() {
   )
 }
 
-function CheckPanel({ check, plot, tool, zoomedIn, onDraw, onRun, onSamples, onCancel }: {
+function CheckPanel({ check, plot, tool, zoomedIn, use, onDraw, onRun, onSamples, onCancel }: {
   check: Check
   plot: Polygon | null
   tool: Tool | null
   zoomedIn: boolean
+  use: Use
   onDraw: () => void
   onRun: () => void
   onSamples: () => void
@@ -381,23 +395,7 @@ function CheckPanel({ check, plot, tool, zoomedIn, onDraw, onRun, onSamples, onC
     </p>
   )
 
-  if (check.at === 'done') return <ReportView report={check.report} saved={check.saved} hint={hint} onRun={onRun} onDraw={onDraw} />
-
-  if (check.at === 'confirm')
-    return (
-      <div aria-live="polite">
-        <h1 className="text-[2.5rem] leading-[1.02] tracking-[-0.02em]">A large plot</h1>
-        <p className="mt-3 text-ink-soft">
-          This plot is {formatHa(check.ha)}. Checking a plot this large can take several minutes. Check anyway?
-        </p>
-        <div className="mt-6 flex gap-2.5">
-          <button type="button" autoFocus onClick={onRun} className="h-14 cursor-pointer rounded-lg border border-forest bg-forest px-6 text-[1.0625rem] font-medium text-on-dark hover:bg-forest-deep">
-            Check anyway
-          </button>
-          <button type="button" onClick={onCancel} className={`${outlineBtn} h-14`}>Cancel</button>
-        </div>
-      </div>
-    )
+  if (check.at === 'done') return <ReportView report={check.report} saved={check.saved} hint={hint} use={use} onRun={onRun} onDraw={onDraw} />
 
   if (check.at === 'loading')
     return (
@@ -410,8 +408,8 @@ function CheckPanel({ check, plot, tool, zoomedIn, onDraw, onRun, onSamples, onC
           </button>
         </p>
         <div className="mt-6 space-y-4">
-          {ANSWERS.map(({ id, title }) => (
-            <div key={id} className={`${card} h-[132px] motion-safe:animate-pulse`}><p className="font-medium text-ink-mute">{title}</p></div>
+          {ANSWERS.map(({ id, question }) => (
+            <div key={id} className={`${card} h-[132px] motion-safe:animate-pulse`}><p className="font-medium text-ink-mute">{question}</p></div>
           ))}
         </div>
       </div>
@@ -421,14 +419,17 @@ function CheckPanel({ check, plot, tool, zoomedIn, onDraw, onRun, onSamples, onC
   const drawing = tool !== null && tool !== 'text' && tool !== 'edit'
   // Step 1 is done once the map shows fields (search or zoom), not just because Draw was pressed
   const found = plot !== null || zoomedIn
+  // A plot over the limit says so at once, instead of offering a check that would be refused
+  const ha = plot ? areaHa(plot.coordinates[0]) : 0
+  const problem = check.at === 'error' ? check.message : plot && ha > MAX_HA ? tooLarge(ha) : null
   // Fills the panel's height so the buttons always sit just above the footer line, on any screen height
   return (
     <div className="flex min-h-full flex-col">
       {tool === 'text' || tool === 'edit' ? hint : null}
       <h1 className="lh-in text-[2.5rem] leading-[1.02] tracking-[-0.02em]">Check a plot</h1>
-      {check.at === 'error' ? (
+      {problem ? (
         <p role="alert" className="mt-5 rounded-[4px] border border-[#b3261e]/30 bg-[#b3261e]/[0.06] px-4 py-3 text-[0.9375rem] text-[#7a1a14]">
-          {check.message}
+          {problem}
         </p>
       ) : (
         <p style={at(80, 8)} className="lh-in mt-3 text-[1.0625rem] leading-relaxed text-ink-soft">
@@ -446,28 +447,27 @@ function CheckPanel({ check, plot, tool, zoomedIn, onDraw, onRun, onSamples, onC
             <span className="mt-1.5 block rounded-[4px] border border-lime-deep/60 bg-lime/20 px-3 py-2 text-forest">
               {HINTS[tool]} <span className="text-ink-mute">Esc stops drawing.</span>
             </span>
+          ) : plot ? (
+            <>Your plot is <span className="tabular font-medium text-forest">{formatHa(areaHa(plot.coordinates[0]))}</span>.</>
           ) : (
             'Press Draw on the map and click the corners of your plot.'
           )}
         </Step>
         <Step n={3} state={plot ? 'now' : 'later'} title="Check it">
-          {plot ? (
-            <>
-              Your plot is <span className="tabular font-medium text-forest">{formatHa(areaHa(plot.coordinates[0]))}</span>. What you'll get:
-            </>
-          ) : (
-            "What you'll get:"
-          )}
-          <Preview />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            What will you build?
+            <TrackSwitch track={use.track} onTrack={use.onTrack} small />
+          </div>
+          <Preview track={use.track} />
         </Step>
       </ol>
 
       {/* One row: the main action, and the test plots beside it */}
       <div style={at(230, 8)} className="lh-in mt-auto flex gap-2.5 pt-8 [&>*:first-child]:flex-1">
-        {plot && check.at === 'idle' ? (
+        {plot && check.at === 'idle' && ha <= MAX_HA ? (
           <ArrowButton onClick={onRun}>Check this plot</ArrowButton>
         ) : (
-          !drawing && <ArrowButton onClick={onDraw}>{check.at === 'error' ? 'Draw another plot' : 'Start drawing'}</ArrowButton>
+          !drawing && <ArrowButton onClick={onDraw}>{problem ? 'Draw another plot' : 'Start drawing'}</ArrowButton>
         )}
         {!plot && (
           <button type="button" onClick={onSamples} className={`${outlineBtn} h-14`}>Try an example plot</button>
@@ -477,17 +477,23 @@ function CheckPanel({ check, plot, tool, zoomedIn, onDraw, onRun, onSamples, onC
   )
 }
 
-/** Step 3 shows the report's three answers as a dashed outline, so a first-time visitor sees what they'll get */
-function Preview() {
+/** Step 3: what the report will answer, as a quiet checklist (the landing's Four answers icons; MapPin for location).
+ *  No chevrons: nothing opens here. The location question follows the Homes / Industry choice above it */
+const PREVIEW_ICONS = { flood: Waves, height: Mountains, ground: ArrowDown } as const
+function Preview({ track }: { track: Track | null }) {
+  const rows = [
+    ...ANSWERS.map((x) => ({ q: x.question, Icon: PREVIEW_ICONS[x.id] })),
+    { q: track ? `Is the location right for ${TRACKS[track].toLowerCase()}?` : 'Is the location right?', Icon: MapPin },
+  ]
   return (
-    <dl className="mt-2.5 divide-y divide-dashed divide-forest/20 rounded-[4px] border border-dashed border-forest/25 text-[0.8125rem] leading-snug">
-      {ANSWERS.map(({ id, title, preview }) => (
-        <div key={id} className="px-3 py-2">
-          <dt className="inline font-medium text-forest">{title}</dt>
-          <dd className="inline"> · {preview}</dd>
-        </div>
+    <ul aria-label="What you'll get" className="mt-2.5 space-y-1.5 rounded-[4px] border border-dashed border-forest/25 px-3 py-2.5 text-[0.875rem] leading-snug text-ink-soft">
+      {rows.map(({ q, Icon }) => (
+        <li key={q} className="flex items-center gap-2.5">
+          <Icon weight="bold" className="size-4 shrink-0 text-green-mid" aria-hidden="true" />
+          {q}
+        </li>
       ))}
-    </dl>
+    </ul>
   )
 }
 
