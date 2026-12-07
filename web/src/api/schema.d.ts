@@ -21,6 +21,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/similar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Similar
+         * @description Better plots nearby: up to SIMILAR_N squares within SIMILAR_MAX_KM, nearest first. Empty when none qualifies.
+         *
+         *     Size: the squares pre-scanned at similar_size() of the plot's area, so a little larger than the plot.
+         *     Unknown matches only unknown: a square qualifies only if every one of FEATURES is known where the plot's is and
+         *     unknown where it's unknown.
+         *     Better evidence: flood measured with no flood date, terrain measured and higher than the plot's (any amount), and
+         *         the same main land cover. A square with unknown flood is never "no flood date".
+         */
+        post: operations["similar_similar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -84,6 +110,13 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** LandCover */
+        LandCover: {
+            /** Main */
+            main: string | null;
+            /** Cropland Share */
+            cropland_share: number | null;
+        };
         /** Overall */
         Overall: {
             /**
@@ -118,6 +151,41 @@ export interface components {
                 number,
                 number
             ][][];
+        };
+        /** SimilarSquare */
+        SimilarSquare: {
+            /** Id */
+            id: string;
+            polygon: components["schemas"]["Polygon"];
+            /** Area Ha */
+            area_ha: number;
+            /** Distance */
+            distance: number;
+            flood: components["schemas"]["SquareFlood"];
+            terrain: components["schemas"]["Terrain"];
+            ground: components["schemas"]["Ground"];
+            land_cover: components["schemas"]["LandCover"];
+        };
+        /**
+         * SquareFlood
+         * @description The flood evidence of a square, as /evidence gives it, with the number of flood dates instead of the list.
+         */
+        SquareFlood: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "measured" | "unknown";
+            /** Observed Fraction */
+            observed_fraction: number;
+            /** Water Fraction */
+            water_fraction: number;
+            /** N Passes */
+            n_passes: number;
+            /** N Flood Dates */
+            n_flood_dates: number | null;
+            /** Flooded Fraction */
+            flooded_fraction: number | null;
         };
         /** Terrain */
         Terrain: {
@@ -181,6 +249,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Evidence"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    similar_similar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Polygon"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimilarSquare"][];
                 };
             };
             /** @description Validation Error */

@@ -3,9 +3,17 @@
 /evidence returns, for the plot: real terrain (HAND), real flood history (Copernicus GFM) with the cropland
 share of each flood date's wet pixels (ESA WorldCover), real ground motion (EGMS) and the plot's real size.
 overall judges flood and terrain (flagged, not_flagged or incomplete, with reasons); ground stays out of it.
+
+/similar returns better plots nearby: squares of the area (pre-scanned by pipeline/candidates.py), a little larger
+than the plot and within SIMILAR_MAX_KM of it, with better evidence: the same land cover, flood measured with no flood
+date, higher ground. Nearest first.
 """
+import csv
+import gzip
+import json
 import os
 from datetime import date, timedelta
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -23,7 +31,15 @@ HAND_PATH = Path(os.environ.get("HAND_PATH", PROCESSED / "hand.tif"))
 FLOOD_PATH = Path(os.environ.get("FLOOD_PATH", PROCESSED / "flood_gfm.tif"))  # from pipeline/flood_gfm.py
 GROUND_PATH = Path(os.environ.get("GROUND_PATH", PROCESSED / "ground.tif"))  # from pipeline/ground.py
 WORLDCOVER_PATH = Path(os.environ.get("WORLDCOVER_PATH", PROCESSED / "worldcover.tif"))  # from pipeline/worldcover.py
+CANDIDATES_DIR = Path(os.environ.get("CANDIDATES_DIR", PROCESSED / "candidates"))  # pipeline/candidates.py, a file a size
+SIMILAR_N = 5  # squares /similar returns (lead to confirm)
+SIMILAR_MAX_KM = 10  # "better plots around here": none further than this from the plot (Sara, 6 Dec 2026)
+# The square sizes pre-scanned, in hectares. A plot gets the smallest one larger than itself: 3 ha -> 4 ha, 7.2 -> 8.
+SIMILAR_SIZES_HA = (*range(1, 21), 30, 40, 50, 60, 70, 80, 90, 100)
 CROPLAND = 40  # ESA WorldCover class code for cropland
+# ESA WorldCover 2021 class codes (0 = no data), for the land cover /similar matches on.
+LAND_COVER = {10: "tree cover", 20: "shrubland", 30: "grassland", 40: "cropland", 50: "built-up", 60: "bare or sparse",
+              70: "snow and ice", 80: "permanent water", 90: "wetland", 95: "mangroves", 100: "moss and lichen"}
 PERMANENT_WATER = 80  # WorldCover permanent water: masked out of the flood answer (GFM's own reference water isn't yet)
 # A pass counts as a flood date for the plot when it saw water on at least this share of the plot's
 # observed pixels. Needs review: it keeps one stray wet pixel from becoming a "flood".
@@ -152,6 +168,16 @@ def cropland_share(cover: np.ndarray, wet) -> float | None:
     return round(float((codes == CROPLAND).mean()), 3) if codes.size else None
 
 
+def seen_pixels(n_flooded: np.ndarray, n_passes: np.ndarray, cover: np.ndarray) -> np.ndarray:
+    """The pixels at least one pass could see, as plain arrays on the flood grid (also used by pipeline/candidates.py).
+
+    Permanent water that GFM never saw flooded is neither "seen" nor "never flooded": the denominator stays every
+    pixel of the plot, so a mostly-water plot falls under MIN_OBSERVED_FRACTION and is unknown. Water pixels GFM
+    did see flooded (fish ponds, seasonal lakes, shifted banks) stay seen, so the mask can only drop dry pixels:
+    it never turns a flagged plot into a clear one."""
+    return (n_passes > 0) & ~((cover == PERMANENT_WATER) & (n_flooded == 0))
+
+
 def flood(polygon: Polygon) -> Flood:
     """Flood history under the plot from GFM. Barely or never observed -> unknown, never "not flooded"."""
     data, names, tags = read_plot(FLOOD_PATH, polygon, "run pipeline/flood_gfm.py")
@@ -163,11 +189,7 @@ def flood(polygon: Polygon) -> Flood:
     # Read first, so a missing layer is a 503 whatever the plot (a broken server, not missing data).
     cover = land_cover(polygon)
     water = inside & (cover == PERMANENT_WATER)
-    # Permanent water that GFM never saw flooded is neither "seen" nor "never flooded": the denominator stays every
-    # pixel of the plot, so a mostly-water plot falls under MIN_OBSERVED_FRACTION and is unknown. Water pixels GFM
-    # did see flooded (fish ponds, seasonal lakes, shifted banks) stay seen, so the mask can only drop dry pixels:
-    # it never turns a flagged plot into a clear one.
-    seen = inside & (n_passes.filled(0) > 0) & ~(water & (n_flooded.filled(0) == 0))
+    seen = inside & seen_pixels(n_flooded.filled(0), n_passes.filled(0), cover)
     # Rounded before the MIN_OBSERVED_FRACTION test, so the reported share and the status always agree.
     observed = round(float(seen.sum() / max(inside.sum(), 1)), 3)
     # How much data sits behind the answer is reported either way, so "unknown" can say why.
@@ -191,7 +213,11 @@ def flood(polygon: Polygon) -> Flood:
 def terrain(polygon: Polygon) -> Terrain:
     """Median HAND under the plot. Less than TERRAIN_MIN_SHARE of the plot with data -> unknown, never a guess."""
     data, _, _ = read_plot(HAND_PATH, polygon, "run pipeline/hand.py")
-    inside = data.compressed()  # the plot's pixels
+    return terrain_of(data.compressed())  # the plot's pixels
+
+
+def terrain_of(inside: np.ndarray) -> Terrain:
+    """The terrain rule on a plot's HAND pixels (NaN = no data); also used by pipeline/candidates.py."""
     values = inside[~np.isnan(inside)]
     if values.size == 0 or values.size / inside.size < TERRAIN_MIN_SHARE:
         return Terrain(status="unknown", hand_m=None)
@@ -206,9 +232,14 @@ def ground(polygon: Polygon) -> Ground:
     (or no cell at all) -> unknown, never 0.
     """
     data, _, tags = read_plot(GROUND_PATH, polygon, "run pipeline/ground.py", all_touched=False)
-    inside = data.compressed()  # the cells whose centre is inside the plot; NaN where EGMS has no cell
+    # The cells whose centre is inside the plot; NaN where EGMS has no cell. RELEASE is written by ground.py from
+    # the EGMS file names, e.g. "2020-2025".
+    return ground_of(data.compressed(), tags["RELEASE"])
+
+
+def ground_of(inside: np.ndarray, release: str) -> Ground:
+    """The ground rule on the cells whose centre is inside a plot; also used by pipeline/candidates.py."""
     values = inside[~np.isnan(inside)]
-    release = tags["RELEASE"]  # written by ground.py from the EGMS file names, e.g. "2020-2025"
     # n_cells counts the cells with data either way, so an "unknown" can say how much data sits behind it.
     if values.size == 0 or values.size / inside.size < GROUND_MIN_SHARE:
         return Ground(status="unknown", velocity_mm_yr=None, n_cells=int(values.size), release=release)
@@ -227,15 +258,18 @@ def plot(polygon: Polygon) -> Plot:
 
     Call it after flood(), which answers 503 / 422 when the flood layer is missing or the plot isn't fully inside it.
     """
-    # Area in ETRS89-LAEA (EPSG:3035), an equal-area projection, as pipeline/ground.py does. Holes are subtracted.
-    outer, *holes = transform_geom("EPSG:4326", "EPSG:3035", polygon.model_dump())["coordinates"]
-    area_m2 = ring_area(outer) - sum(ring_area(h) for h in holes)
     # n_pixels (reading accepted by the lead, 19 Nov 2026): the pixels of the flood grid (10 m) the plot
     # touches. These are the pixels flood.observed_fraction is a share of. Only the grid is used, no pixel is read.
     with rasterio.open(FLOOD_PATH) as src:
         outside, _, _ = raster_geometry_mask(src, [transform_geom("EPSG:4326", src.crs, polygon.model_dump())],
                                              crop=True, all_touched=True)
-    return Plot(area_ha=round(area_m2 / 10_000, 2), n_pixels=int((~outside).sum()))
+    return Plot(area_ha=area_ha(polygon), n_pixels=int((~outside).sum()))
+
+
+def area_ha(polygon: Polygon) -> float:
+    """Area in ETRS89-LAEA (EPSG:3035), an equal-area projection, as pipeline/ground.py does. Holes are subtracted."""
+    outer, *holes = transform_geom("EPSG:4326", "EPSG:3035", polygon.model_dump())["coordinates"]
+    return round((ring_area(outer) - sum(ring_area(h) for h in holes)) / 10_000, 2)
 
 
 def day(d: date) -> str:
@@ -301,3 +335,140 @@ def evidence(polygon: Polygon) -> Evidence:
     # Everything is read under the plot; overall is judged from its flood and terrain.
     layers = {"terrain": terrain(polygon), "flood": flood(polygon), "ground": ground(polygon)}
     return Evidence(**layers, plot=plot(polygon), overall=judge(layers["flood"], layers["terrain"]))
+
+
+# --- Similar plots ------------------------------------------------------------------------------------------------
+
+class LandCover(BaseModel):
+    main: str | None              # the ESA WorldCover class most of the pixels with data have; None = no data
+    cropland_share: float | None  # share of the pixels with data that are cropland (0 to 1); None = no data
+
+
+class SquareFlood(BaseModel):
+    """The flood evidence of a square, as /evidence gives it, with the number of flood dates instead of the list."""
+    status: Status
+    observed_fraction: float
+    water_fraction: float
+    n_passes: int
+    n_flood_dates: int | None       # None when unknown, never 0
+    flooded_fraction: float | None  # None when unknown
+
+
+class SimilarSquare(BaseModel):
+    id: str                # the square's row-column on the pre-scan grid
+    polygon: Polygon       # send it to POST /evidence for the full report
+    area_ha: float
+    distance: float        # km from the plot, centre to centre
+    flood: SquareFlood
+    terrain: Terrain
+    ground: Ground
+    land_cover: LandCover
+
+
+# The profile /similar compares, one column each: unknown must match unknown on every one of them.
+FEATURES = ("hand_m", "flood_dates", "flooded_fraction", "water_fraction", "cropland_share", "velocity_mm_yr")
+
+
+def similar_size(area: float) -> int | None:
+    """The square size for a plot of this many hectares: the smallest of SIMILAR_SIZES_HA larger than it; None when the
+    plot is as large as the largest."""
+    return next((n for n in SIMILAR_SIZES_HA if n > area), None)
+
+
+def candidates_path(size: int) -> Path:
+    return CANDIDATES_DIR / f"{size}ha.csv.gz"
+
+
+def cover_profile(codes: np.ndarray) -> tuple[int | None, float | None]:
+    """The main WorldCover class (the lowest code on a tie) and the cropland share of the pixels with data."""
+    codes = codes[codes > 0]  # 0 = no data (or outside the plot)
+    if not codes.size:
+        return None, None
+    return int(np.bincount(codes).argmax()), round(float((codes == CROPLAND).mean()), 3)
+
+
+@lru_cache(maxsize=8)  # a few sizes at a time: the 28 files together are ~1.2M squares
+def candidates(path: Path):
+    """The pre-scanned squares of one size: their rows (as CSV lines, read back by row()), their FEATURES (NaN = unknown
+    or no data), land cover codes and rings."""
+    if not path.exists():  # a broken server, not missing data
+        raise HTTPException(503, f"Candidate squares missing at {path}; run pipeline/candidates.py")
+    with gzip.open(path, "rt", newline="") as f:
+        header, *lines = f.read().splitlines()
+    names = header.split(",")
+    cells = list(csv.reader(lines))
+
+    def column(key):
+        i = names.index(key)
+        return np.array([float(c[i]) if c[i] else np.nan for c in cells])
+
+    features = np.column_stack([column("hand_m"), np.log1p(column("n_flood_dates")), column("flooded_fraction"),
+                                column("water_fraction"), column("cropland_share"), column("velocity_mm_yr")])
+    rings = np.array([json.loads(c[names.index("ring")]) for c in cells]).reshape(-1, 5, 2)
+    return (names, lines), features, column("land_cover"), rings
+
+
+def row(rows, i: int) -> dict:
+    """Square i of candidates()' rows, as a dict of its CSV cells."""
+    names, lines = rows
+    return dict(zip(names, next(csv.reader([lines[i]]))))
+
+
+def square(row: dict, distance: float, release: str) -> SimilarSquare:
+    def num(key):
+        return float(row[key]) if row[key] else None
+    polygon = Polygon(type="Polygon", coordinates=[json.loads(row["ring"])])
+    code = int(row["land_cover"]) if row["land_cover"] else None
+    return SimilarSquare(
+        id=row["id"], polygon=polygon, area_ha=area_ha(polygon), distance=round(distance, 2),
+        flood=SquareFlood(status=row["flood_status"], observed_fraction=num("observed_fraction"),
+                          water_fraction=num("water_fraction"), n_passes=int(row["n_passes"]),
+                          n_flood_dates=int(row["n_flood_dates"]) if row["n_flood_dates"] else None,
+                          flooded_fraction=num("flooded_fraction")),
+        terrain=Terrain(status=row["terrain_status"], hand_m=num("hand_m")),
+        ground=Ground(status=row["ground_status"], velocity_mm_yr=num("velocity_mm_yr"), n_cells=int(row["n_cells"]),
+                      release=release),
+        land_cover=LandCover(main=LAND_COVER.get(code), cropland_share=num("cropland_share")))
+
+
+@app.post("/similar")
+def similar(polygon: Polygon) -> list[SimilarSquare]:
+    """Better plots nearby: up to SIMILAR_N squares within SIMILAR_MAX_KM, nearest first. Empty when none qualifies.
+
+    Size: the squares pre-scanned at similar_size() of the plot's area, so a little larger than the plot.
+    Unknown matches only unknown: a square qualifies only if every one of FEATURES is known where the plot's is and
+    unknown where it's unknown.
+    Better evidence: flood measured with no flood date, terrain measured and higher than the plot's (any amount), and
+        the same main land cover. A square with unknown flood is never "no flood date".
+    """
+    f, t, g = flood(polygon), terrain(polygon), ground(polygon)  # validate first: 422 / 503 whatever the size
+    area = area_ha(polygon)
+    # The smallest size whose squares are larger than the plot. Usually similar_size(); but each square is drawn 1 m
+    # inside its pixels (pipeline/candidates.py), so a "1 ha" square is 0.96 ha, and a 0.98 ha plot needs the next.
+    for size in (n for n in SIMILAR_SIZES_HA if n > area):
+        rows, x, cover, rings = candidates(candidates_path(size))
+        if not len(rings) or area_ha(Polygon(type="Polygon", coordinates=[rings[0].tolist()])) > area:
+            break
+    else:  # nothing pre-scanned is larger than this plot
+        return []
+    code, crop = cover_profile(land_cover(polygon))
+    nan = np.nan
+    p = np.array([nan if t.hand_m is None else t.hand_m,
+                  np.log1p(len(f.flood_dates)) if f.status == "measured" else nan,
+                  nan if f.flooded_fraction is None else f.flooded_fraction, f.water_fraction,
+                  nan if crop is None else crop, nan if g.velocity_mm_yr is None else g.velocity_mm_yr])
+    keep = (np.isnan(x) == np.isnan(p)).all(axis=1)          # (a) unknown matches only unknown
+    with np.errstate(invalid="ignore"):                      # NaN compares False: unknown never passes (b)
+        keep &= (x[:, 1] == 0) & (x[:, 0] > p[0]) & (cover == (nan if code is None else code))
+    # Not the plot itself: squares whose lon/lat box overlaps the plot's are left out.
+    lon, lat = np.array(polygon.coordinates[0]).T
+    keep &= ((rings[..., 0].min(1) >= lon.max()) | (rings[..., 0].max(1) <= lon.min()) |
+             (rings[..., 1].min(1) >= lat.max()) | (rings[..., 1].max(1) <= lat.min()))
+    # km from the plot's centre to each square's (haversine; [:-1]: the rings are closed)
+    lon0, lat0 = np.radians(lon[:-1].mean()), np.radians(lat[:-1].mean())
+    lon1, lat1 = np.radians(rings[:, :4].mean(axis=1)).T
+    h = np.sin((lat1 - lat0) / 2) ** 2 + np.cos(lat0) * np.cos(lat1) * np.sin((lon1 - lon0) / 2) ** 2
+    distance = 2 * 6371 * np.arcsin(np.sqrt(h))
+    keep &= distance <= SIMILAR_MAX_KM
+    order = np.argsort(np.where(keep, distance, np.inf), kind="stable")
+    return [square(row(rows, i), float(distance[i]), g.release) for i in order[:SIMILAR_N] if keep[i]]

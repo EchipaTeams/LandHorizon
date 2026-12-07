@@ -24,6 +24,11 @@ uv run python pipeline/ground.py    # data/processed/ground.tif; needs the EGMS 
 uv run python pipeline/worldcover.py   # data/processed/worldcover.tif (~2 MB, public data, seconds); on the grid of flood_gfm.tif
 ```
 
+`POST /similar` (better plots nearby) also needs the folder `data/processed/candidates/` (on the Drive too). It is built from the four COGs, so rebuild it after any of them changes:
+```
+uv run python pipeline/candidates.py   # the area in squares of every size from 1 to 100 ha with their evidence (1.16M squares in 28 files, 52 MB, ~52 min)
+```
+
 Then:
 ```
 uv sync
@@ -54,7 +59,7 @@ uv run python pipeline/flood_local.py --event 2024-09-12 2024-09-25
 Contains modified Copernicus Sentinel data, processed with ESA SNAP, and modified Copernicus Emergency Management Service information (GFM). Permanent water: JRC Global Surface Water v1.4 (Pekel et al., 2016, Nature 540, 418–422, [doi:10.1038/nature20584](https://doi.org/10.1038/nature20584)). Source: EC JRC/Google. Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (CC BY 4.0).
 
 ## Deploy
-The API runs in Docker behind a reverse proxy (Caddy, with rate limits on `/evidence`) at `https://api.landhorizon.eu`. The website runs on Vercel at `landhorizon.eu` and forwards `/evidence` to the API server to server, so there's no CORS ([docs/evidence-request.md](docs/evidence-request.md#deployment)). The COGs come from a folder mounted into the container, never from the image or git.
+The API runs in Docker behind a reverse proxy (Caddy, with rate limits on `/evidence` and `/similar`) at `https://api.landhorizon.eu`. The website runs on Vercel at `landhorizon.eu` and forwards `/evidence` to the API server to server, so there's no CORS ([docs/evidence-request.md](docs/evidence-request.md#deployment)). The COGs come from a folder mounted into the container, never from the image or git.
 
 1. Copy `.env.example` to `.env` and fill it in: `SITE_ADDRESS` (`:80` locally, the API's domain on the server), `DATA_DIR` (the folder with the four COGs), `FLOOD_FILE` (the flood file's name in it).
 2. `docker compose up -d --build` (the first build also compiles Caddy with the rate-limit plugin, a few minutes).
