@@ -11,6 +11,7 @@ import pytest
 import rasterio
 from fastapi.testclient import TestClient
 from rasterio.transform import from_origin
+from rasterio.warp import transform
 
 import main
 
@@ -28,6 +29,38 @@ def square(lon, lat, d=0.001):
 
 
 LEFT, RIGHT = square(28.001, 45.401), square(28.0065, 45.401)  # left half / right half of the test raster
+
+
+def metres(lon, lat, east=0.0, north=0.0):
+    """A lon/lat point in EPSG:3035 metres, moved east and north by the given metres."""
+    (x,), (y,) = transform("EPSG:4326", "EPSG:3035", [lon], [lat])
+    return [x + east, y + north]
+
+
+def feature(kind, geometry, name=None):
+    return {"type": "Feature", "geometry": geometry, "properties": {"kind": kind, "name": name, "population": None}}
+
+
+def point(kind, name, east=0.0, north=0.0):
+    return feature(kind, {"type": "Point", "coordinates": metres(28.0015, 45.4015, east, north)}, name)
+
+
+def write_location(path, features, **top):
+    path.write_text(json.dumps({"type": "FeatureCollection", "osm_date": "2026-12-01", "buffer_km": 50,
+                                "crs": "EPSG:3035", "features": features, **top}))
+    return path
+
+
+# Around LEFT (centre lon 28.0015, lat 45.4015): a town 2 km east, a village 1 km north, a road through the plot,
+# rail 8 km east, no station anywhere, a power line only 60 km away, a food shop 4 km east.
+LOCATION = [
+    point("town", "Galati", east=2000), point("settlement", "Vladesti", north=1000),
+    feature("main_road", {"type": "LineString", "coordinates": [metres(28.0015, 45.4015, 0, -1000),
+                                                                 metres(28.0015, 45.4015, 0, 1000)]}, "DN25"),
+    feature("railway", {"type": "LineString", "coordinates": [metres(28.0015, 45.4015, 8000, -1000),
+                                                               metres(28.0015, 45.4015, 8000, 1000)]}),
+    point("power_line", "far", east=60000), point("food", None, east=4000),
+]
 
 
 @pytest.fixture
@@ -69,6 +102,7 @@ def layers(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "WORLDCOVER_PATH", tmp_path / "worldcover.tif")
     monkeypatch.setattr(main, "HAND_PATH", tmp_path / "hand.tif")
     monkeypatch.setattr(main, "FLOOD_PATH", tmp_path / "flood.tif")
+    monkeypatch.setattr(main, "LOCATION_PATH", write_location(tmp_path / "location.json", LOCATION))
     return tmp_path
 
 
@@ -291,6 +325,100 @@ def test_plot(layers):
     hole = square(28.002, 45.402, d=0.001)["coordinates"][0]
     holed = client.post("/evidence", json={"type": "Polygon", "coordinates": [ring, hole]}).json()["plot"]
     assert holed["area_ha"] == pytest.approx(big["area_ha"] - expected_ha(45.402, 0.001), abs=0.01)
+
+
+def nearest(plot=LEFT):
+    return {n["kind"]: n for n in client.post("/evidence", json=plot).json()["location"]["nearest"]}
+
+
+def test_location_distances(layers):
+    loc = client.post("/evidence", json=LEFT).json()["location"]
+    assert [n["kind"] for n in loc["nearest"]] == ["town", "settlement", "main_road", "railway", "station", "power_line", "food"]
+    assert (loc["search_km"], loc["osm_date"]) == (50.0, "2026-12-01")
+    near = nearest()
+    assert near["town"]["name"] == "Galati" and near["town"]["distance_km"] == pytest.approx(2.0, abs=0.15)
+    assert near["settlement"]["distance_km"] == pytest.approx(1.0, abs=0.15)
+    assert near["railway"] == {"kind": "railway", "name": None, "distance_km": pytest.approx(8.0, abs=0.15)}  # no name
+    assert near["food"]["distance_km"] == pytest.approx(4.0, abs=0.15)
+    # The road runs through the plot: 0.0, not the distance to its nearest vertex (1 km away).
+    assert near["main_road"] == {"kind": "main_road", "name": "DN25", "distance_km": 0.0}
+    # Nothing within 50 km (the only power line is 60 km away) and no feature of that kind at all: None, not 0.
+    assert near["power_line"] == {"kind": "power_line", "name": None, "distance_km": None}
+    assert near["station"] == {"kind": "station", "name": None, "distance_km": None}
+
+
+def test_location_layer_problems_are_503(layers, monkeypatch):
+    monkeypatch.setattr(main, "LOCATION_PATH", layers / "missing.json")
+    r = client.post("/evidence", json=LEFT)
+    assert r.status_code == 503 and "missing.json" in r.text and "pipeline/location.py" in r.text
+    # A buffer under SEARCH_KM, or another CRS, would turn the AOI edge into "none mapped": a server problem.
+    monkeypatch.setattr(main, "LOCATION_PATH", write_location(layers / "narrow.json", LOCATION, buffer_km=10))
+    assert client.post("/evidence", json=LEFT).status_code == 503
+    monkeypatch.setattr(main, "LOCATION_PATH", write_location(layers / "wgs84.json", LOCATION, crs="EPSG:4326"))
+    assert client.post("/evidence", json=LEFT).status_code == 503
+    # A truncated download or a file of another shape: 503 with the rebuild hint, never a 500.
+    (layers / "cut.json").write_text('{"type": "FeatureCollection", "feat')
+    (layers / "other.json").write_text('{"type": "FeatureCollection", "features": []}')
+    for name in ("cut.json", "other.json"):
+        monkeypatch.setattr(main, "LOCATION_PATH", layers / name)
+        r = client.post("/evidence", json=LEFT)
+        assert r.status_code == 503 and "pipeline/location.py" in r.text
+
+
+def test_a_road_through_the_plot_reads_as_touching():
+    on = [main.Nearest(kind="settlement", name=None, distance_km=2.0),
+          main.Nearest(kind="main_road", name="DN2", distance_km=0.0),
+          main.Nearest(kind="town", name=None, distance_km=10.0)]
+    assert "the nearest main road (DN2) touches or crosses the plot" in main.judge_industrial(on).reasons
+
+
+def test_location_file_without_features_is_all_none(layers, monkeypatch):
+    monkeypatch.setattr(main, "LOCATION_PATH", write_location(layers / "empty.json", [], osm_date=None))
+    loc = client.post("/evidence", json=LEFT).json()["location"]
+    assert loc["osm_date"] is None and all(n["distance_km"] is None for n in loc["nearest"])
+    assert loc["residential"]["status"] == loc["industrial"]["status"] == "incomplete"
+
+
+def near_list(**km):
+    """All seven kinds; kinds not given have no distance."""
+    return [main.Nearest(kind=k, name=None, distance_km=km.get(k)) for k in main.KINDS]
+
+
+def test_judge_residential():
+    ok = main.judge_residential(near_list(town=25.0, main_road=3.0, food=5.0))  # the limits themselves are fine
+    assert ok.status == "not_flagged" and "the nearest town of 10,000+ is 25.0 km away, within 25 km" in ok.reasons
+    named = near_list(town=27.3, main_road=1.0, food=1.0)
+    named[0].name = "Galați"
+    far = main.judge_residential(named)
+    assert far.status == "flagged"
+    assert far.reasons == ["the nearest town of 10,000+ (Galați) is 27.3 km away, over 25 km"]
+    both = main.judge_residential(near_list(town=1.0, main_road=3.1, food=5.1))
+    assert both.status == "flagged" and len(both.reasons) == 2
+    gap = main.judge_residential(near_list(town=1.0, food=1.0))
+    assert gap.status == "incomplete"
+    assert gap.reasons == ["no main road mapped within 50 km (OpenStreetMap can be incomplete)"]
+    # Incomplete beats flagged: a broken rule next to a missing distance is not an answer.
+    assert main.judge_residential(near_list(town=40.0, food=1.0)).status == "incomplete"
+    assert main.judge_residential([]).status == "incomplete"  # a kind missing from the list is missing data too
+
+
+def test_judge_industrial():
+    ok = main.judge_industrial(near_list(settlement=0.5, main_road=5.0, town=30.0))
+    assert ok.status == "not_flagged" and len(ok.reasons) == 3
+    close = near_list(settlement=0.4, main_road=1.0, town=10.0)
+    assert main.judge_industrial(close).reasons == ["the nearest village or town centre is 0.4 km away, under 0.5 km"]
+    far = main.judge_industrial(near_list(settlement=2.0, main_road=5.1, town=30.1))
+    assert far.status == "flagged" and len(far.reasons) == 2
+    gap = main.judge_industrial(near_list(settlement=2.0, main_road=1.0))
+    assert gap.status == "incomplete" and gap.reasons == ["no town of 10,000+ mapped within 50 km (OpenStreetMap can be incomplete)"]
+    assert main.judge_industrial(near_list(settlement=0.1, main_road=1.0)).status == "incomplete"
+
+
+def test_location_is_not_part_of_overall(layers):
+    e = client.post("/evidence", json=LEFT).json()
+    # Town 2 km, road 0, food 4 km, village 1 km: both tracks clear, while overall is flagged by flood and terrain.
+    assert (e["location"]["residential"]["status"], e["location"]["industrial"]["status"]) == ("not_flagged",) * 2
+    assert e["overall"]["status"] == "flagged" and "location" not in e["overall"]
 
 
 def test_overall(layers):
