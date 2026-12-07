@@ -1,6 +1,6 @@
 import { Broadcast, Mountains, ArrowsVertical } from '@phosphor-icons/react'
 
-/* Radar (flood, via Copernicus GFM), EGMS (vertical ground movement), Copernicus DEM (height above river) */
+/* Radar (flood, via Copernicus GFM), EGMS (vertical ground movement), Copernicus DEM (height above the nearest stream or drainage channel) */
 const ICONS = [Broadcast, ArrowsVertical, Mountains]
 
 /** Directly under the hero: where the answers come from, in one line. */
@@ -19,10 +19,8 @@ export function Sources() {
           ))}
         </span>
         <p className="text-[1.0625rem] text-ink-soft">
-          Every answer is read from <span className="font-medium text-forest">Sentinel-1 radar</span>,{' '}
-          <span className="font-medium text-forest">EGMS ground motion</span> and the{' '}
-          <span className="font-medium text-forest">Copernicus DEM</span>, all part of the EU's open Copernicus
-          programme.
+          Every answer is read from Sentinel-1 radar, EGMS ground motion and the Copernicus DEM, all part of the EU's
+          open Copernicus programme.
         </p>
       </div>
     </section>

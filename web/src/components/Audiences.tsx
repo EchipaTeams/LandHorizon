@@ -13,7 +13,7 @@ const PEOPLE = [
   {
     icon: Buildings,
     who: 'Property developers',
-    line: 'Find out if the plot has flooded, and if the ground under it is slowly sinking.',
+    line: 'Check each plot on your shortlist for past floods and sinking ground.',
     img: '/images/residential-edge.webp',
     size: [1200, 800] as Point,
     plot: [[340, 190], [495, 215], [548, 265], [598, 395], [410, 445]] as Point[],
@@ -23,7 +23,7 @@ const PEOPLE = [
   {
     icon: Warehouse,
     who: 'Warehouse and road builders',
-    line: 'A warehouse or a road takes up a lot of land. See which parts of the site have flooded and where the ground is sinking.',
+    line: 'See which parts of a large site have flooded or are sinking, and find similar sites nearby.',
     img: '/images/warehouse-fields.webp',
     size: [1200, 800] as Point,
     plot: [[305, 303], [485, 286], [595, 388], [597, 416], [365, 416], [300, 378]] as Point[],
@@ -33,7 +33,7 @@ const PEOPLE = [
   {
     icon: SolarPanel,
     who: 'Solar park developers',
-    line: 'Solar panels stay on the same land for decades, so it has to stay dry and level. See if it has ever flooded or is sinking.',
+    line: 'Panels stay for decades, so check the land has stayed dry and level.',
     img: '/images/solar-park.webp',
     size: [1200, 900] as Point,
     plot: [[365, 274], [481, 233], [740, 290], [775, 402], [607, 468]] as Point[],
@@ -197,7 +197,7 @@ function PlotHeading() {
           aria-hidden="true"
         />
       ))}
-      For land buyers and builders
+      For developers choosing land
     </h2>
   )
 }

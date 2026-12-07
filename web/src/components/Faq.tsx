@@ -5,27 +5,31 @@ import { QuestionButton } from './QuestionDialog'
 const FAQ = [
   {
     q: 'Do I need to know anything about satellites?',
-    a: 'No. You outline the plot on a map and read four plain answers. The technical detail is there if you want it, but you never need it to understand the result.',
+    a: 'No. You outline the plot on a map and read four plain answers; the technical detail is there if you want it.',
   },
   {
     q: 'Which areas do you cover?',
-    a: 'All of Romania. The satellite records cover the whole country, so any plot you can outline on the map can be checked.',
+    a: 'All of Romania. Any plot you can outline on the map can be checked.',
   },
   {
     q: 'Where does the data come from?',
-    a: "From Copernicus, the European Union's Earth observation programme: Sentinel-1 radar, the European Ground Motion Service (EGMS) and the Copernicus elevation model. Every answer in the report names its source and dates.",
+    a: "From Copernicus, the EU's Earth observation programme: Sentinel-1 radar, the European Ground Motion Service (EGMS) and the Copernicus elevation model. Every answer names its source and dates.",
   },
   {
     q: 'How accurate is it?',
-    a: 'Satellites measure from far away, so some places give clearer signals than others. Open fields and built-up ground read well; dense forest and steep slopes are harder. We show the records behind each answer so you can judge them yourself.',
+    a: 'Open fields and built-up ground read well; dense forest and steep slopes are harder. Each answer shows the records behind it, so you can judge for yourself.',
   },
   {
     q: 'Does it replace a geotechnical study?',
-    a: 'No. LandHorizon helps you decide early, before you spend money on a plot. If you go ahead and build, you will still need a proper study and survey on site.',
+    a: 'No. It helps you decide which plots deserve one; before you build, you still need a study and survey on site.',
+  },
+  {
+    q: 'Can I check several plots?',
+    a: 'Yes. Each plot gets its own report, and a flagged plot comes with similar plots nearby to check next.',
   },
   {
     q: 'Can I keep and share the report?',
-    a: 'Yes. Every report can be saved as a PDF to send to a notary, a bank or a builder. With an account, your reports stay in one place.',
+    a: 'Yes. Save any report as a PDF to share, or keep them all in one place with an account.',
   },
 ]
 
@@ -61,6 +65,11 @@ export function Faq() {
               <p className="max-w-[40rem] pb-7 pr-12 leading-relaxed text-ink-soft">{a}</p>
             </details>
           ))}
+          {/* The same words as the report and the PDF (DISCLAIMER in report/Answers.tsx, on feat/legal-texts) */}
+          <p className="mt-6 max-w-[40rem] text-[0.8125rem] leading-relaxed text-ink-mute">
+            Informational demo, not professional advice, no guarantee. Not flagged doesn't mean safe. Check with the
+            authorities or an expert before buying or building.
+          </p>
         </div>
       </div>
     </section>

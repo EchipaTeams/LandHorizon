@@ -251,15 +251,15 @@ export function DataSection() {
       unit: 'radar pixels',
       name: 'Sentinel-1 radar',
       kind: 'flood history',
-      use: 'Sees through cloud, day or night. The Copernicus flood maps made from it show where water stood.',
+      use: 'Sees through cloud, day or night; its flood maps show where water stood.',
       swatch: <rect x={2} y={2} width={12} height={12} rx={1.5} fill="var(--color-lime)" stroke="var(--color-forest)" strokeOpacity={0.35} />,
     },
     {
       n: count(plot, DEM),
       unit: 'height cells',
       name: 'Copernicus DEM',
-      kind: 'height above the river',
-      use: 'Terrain height every 30 m, compared with the level of the nearest river.',
+      kind: 'height above the nearest stream',
+      use: 'Terrain height every 30 m, compared with the nearest stream or drainage channel.',
       swatch: <rect x={2} y={2} width={12} height={12} rx={1.5} fill="url(#dt-key-dem)" />,
     },
     {
@@ -374,8 +374,7 @@ export function DataSection() {
             <p className="flex items-center gap-4 text-[0.9375rem] leading-relaxed text-ink-soft lg:col-span-2">
               <span className="dots-x min-w-8 flex-1 text-forest/35" aria-hidden="true" />
               <span className="text-center lg:whitespace-nowrap">
-                What it is not: a replacement for a geotechnical study or a land survey. Use it to decide which plots deserve
-                one.
+                Not a geotechnical study or land survey: use it to decide which plots deserve one.
               </span>
               <span className="dots-x min-w-8 flex-1 text-forest/35" aria-hidden="true" />
             </p>

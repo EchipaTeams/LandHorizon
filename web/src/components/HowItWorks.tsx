@@ -21,20 +21,20 @@ const STEPS = [
   {
     icon: Polygon,
     title: 'Outline your plot',
-    body: 'Find the land on the map and click around its edges. Any shape works, from a small building lot to a whole farm field.',
-    short: 'Press Draw and click the corners of your land. Any shape works.',
+    body: 'Click around its edges on the map: any shape, from a building lot to a solar park site.',
+    short: 'Press Draw and click the corners of your land.',
   },
   {
     icon: Stack,
     title: 'We read the records',
-    body: 'LandHorizon reads the radar flood records, ground movement and terrain height for exactly that shape.',
-    short: 'Radar flood records, ground movement and terrain height, for exactly that shape.',
+    body: 'LandHorizon reads radar flood records, ground movement and terrain height for that exact shape.',
+    short: 'Flood records, ground movement and terrain height for that shape.',
   },
   {
     icon: FilePdf,
     title: 'Read your summary',
-    body: 'Four plain answers with their sources and dates. Save it as a PDF for your notary, bank or builder.',
-    short: 'Plain answers with their sources and dates. Save it as a PDF.',
+    body: 'Four plain answers with sources and dates, saved as a PDF to share.',
+    short: 'Plain answers with sources and dates, as a PDF.',
   },
 ]
 

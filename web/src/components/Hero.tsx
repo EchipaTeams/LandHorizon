@@ -257,18 +257,17 @@ export function Hero() {
               // Phones (< 640 px): 38 px, two lines on most phones (was 44 px, three lines at 360)
               className="hero-title text-[2.375rem] leading-[0.98] text-balance tracking-[-0.03em] text-white sm:text-[clamp(2.75rem,7.4vw,5.75rem)] sm:text-wrap"
             >
-              Know the ground before you buy it
+              Check the plots you're considering
             </h1>
             <p className="hero-sub mt-4 max-w-[34rem] text-base leading-relaxed text-pretty text-on-dark/85 sm:mt-6 sm:text-lg">
               {/* Shorter on phones (4 lines instead of 5–6), so the buttons and the field stay in view */}
               <span className="sm:hidden">
-                Outline a plot anywhere in Romania. We read ten years of satellite records and tell you, in plain words,
-                about floods, ground movement and height above the river.
+                Outline each plot on your shortlist. We read ten years of satellite records on floods, sinking ground and
+                height, then find similar plots nearby.
               </span>
               <span className="hidden sm:inline">
-                Outline a plot anywhere in Romania. LandHorizon reads ten years of satellite records and tells you, in
-                plain words, whether it has flooded, whether the ground is sinking, and how high it sits above the nearest
-                river.
+                Outline each plot on your shortlist, anywhere in Romania. LandHorizon reads ten years of satellite records
+                on floods, sinking ground and height above the nearest stream, then finds similar plots nearby.
               </span>
             </p>
             {/* Phones: both buttons as wide as the text column, tile on the right. Desktop: one button and a link */}
@@ -319,7 +318,7 @@ export function Hero() {
                       <p className="tabular font-display text-[2.75rem] leading-none text-white">
                         +<span data-count="height">2.4</span> m
                       </p>
-                      <p className="mt-2 text-[0.9375rem] text-on-dark">above the nearest river</p>
+                      <p className="mt-2 text-[0.9375rem] text-on-dark">above the nearest stream</p>
                     </div>
                     <div className="text-right">
                       <p className="tabular font-display text-[2.75rem] leading-none text-white">
@@ -381,7 +380,7 @@ export function Hero() {
             >
               <dl className="grid grid-cols-[repeat(3,auto)] justify-between gap-2.5 border-t border-white/25 pt-3">
                 {[
-                  { value: <>+<span data-count="height">2.4</span> m</>, label: 'above the river' },
+                  { value: <>+<span data-count="height">2.4</span> m</>, label: 'above the stream' },
                   { value: <><span data-count="floods">2</span> floods</>, label: 'since 2016' },
                   { value: <>−<span data-count="ground">1.1</span> mm</>, label: 'a year, stable' },
                 ].map(({ value, label }) => (
