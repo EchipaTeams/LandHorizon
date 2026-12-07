@@ -441,6 +441,7 @@ def similar(polygon: Polygon) -> list[SimilarSquare]:
     Better evidence: flood measured with no flood date, terrain measured and higher than the plot's (any amount), and
         the same main land cover. A square with unknown flood is never "no flood date".
     """
+    f, t, g = flood(polygon), terrain(polygon), ground(polygon)  # validate first: 422 / 503 whatever the size
     area = area_ha(polygon)
     # The smallest size whose squares are larger than the plot. Usually similar_size(); but each square is drawn 1 m
     # inside its pixels (pipeline/candidates.py), so a "1 ha" square is 0.96 ha, and a 0.98 ha plot needs the next.
@@ -450,7 +451,6 @@ def similar(polygon: Polygon) -> list[SimilarSquare]:
             break
     else:  # nothing pre-scanned is larger than this plot
         return []
-    f, t, g = flood(polygon), terrain(polygon), ground(polygon)
     code, crop = cover_profile(land_cover(polygon))
     nan = np.nan
     p = np.array([nan if t.hand_m is None else t.hand_m,

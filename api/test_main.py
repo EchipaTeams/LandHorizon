@@ -420,6 +420,12 @@ def test_similar_without_candidates_is_503(layers, monkeypatch):
     assert client.post("/similar", json=LEFT).status_code == 503
 
 
+def test_similar_big_plot_is_validated_first(layers):
+    # A plot of 100 ha or more has no pre-scanned size: it must still be checked (422 outside the area), never a quiet [].
+    big_and_outside = square(46.5, 29.5, d=0.2)  # ~34,000 ha, far from the test layers
+    assert client.post("/similar", json=big_and_outside).status_code == 422
+
+
 def test_prescan_agrees_with_evidence(layers):
     """pipeline/candidates.py on the test layers: every square of every size says what /evidence says for it."""
     sizes = {1: 5, 2: 3}  # sides in pixels on the 0.001° test grid: 2x2 squares of 5 px, 3x3 of 3 px
