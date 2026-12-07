@@ -137,7 +137,7 @@ export function FloodPlayer({ fm, index, onIndex, onClose }: { fm: FloodMap; ind
           <p aria-live="polite" className="min-w-0 flex-1">
             <span className="tabular block font-display text-[1.375rem] leading-tight">{day(p.date)}</span>
             <span className="block text-[0.8125rem] text-ink-mute">
-              Flood {index + 1} of {days.length} · water on <span className="tabular font-medium text-forest">{pct(p.wet_fraction)}</span> of the plot
+              Flood {index + 1} of {days.length} · water on <span className="tabular font-medium text-forest">{pct(p.wet_fraction)}</span> of the {fm.not_seen ? 'part seen' : 'plot'}
             </span>
           </p>
           <button type="button" aria-label="Close the flood map" onClick={onClose} className={iconBtn}>
