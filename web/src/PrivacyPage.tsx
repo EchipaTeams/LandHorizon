@@ -2,16 +2,15 @@ import type { ReactNode } from 'react'
 import { ArrowLeft } from '@phosphor-icons/react'
 import { Logo } from './components/Logo'
 
-// TODO before merging: the lead decides who is named as responsible, and the contact email
-const RESPONSIBLE = '[name to be confirmed]'
-const EMAIL = '[contact email to be confirmed]'
+const RESPONSIBLE = 'Tanase Matei Cristian'
+const EMAIL = 'tanasemateicri@gmail.com'
 
 const RECIPIENTS = [
   ['Vercel', 'Hosts this website (United States).'],
   ['Microsoft Azure', 'Runs the API that answers a check (West Europe).'],
   ['Esri', 'Satellite map tiles (United States). Your browser asks Esri for the tiles of the area you look at.'],
   ['OpenFreeMap', 'Street map tiles, only if you switch to the street map.'],
-  ['OpenStreetMap (Nominatim)', 'The middle of a checked plot is sent to look up the village name shown in the report.'],
+  ['OpenStreetMap (Nominatim)', 'The middle of a checked plot is sent to look up the village name shown in the report, and the place names you type into the map search are sent to find the place on the map.'],
   ['Fontshare', 'The fonts of this website.'],
 ] as const
 

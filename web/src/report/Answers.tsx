@@ -5,7 +5,7 @@ import type { Report } from '../lib/account'
 import { GroundChart, HeightChart } from './Charts'
 import { at, card, outlineBtn, longDate } from './ui'
 
-/** The one-line disclaimer (the report, the PDF and the landing page use these exact words) */
+/** The one-line disclaimer (the report and the PDF use these exact words) */
 export const DISCLAIMER =
   "Informational demo, not professional advice, no guarantee. Not flagged doesn't mean safe. Check with the authorities or an expert before buying or building."
 
