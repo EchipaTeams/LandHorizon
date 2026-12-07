@@ -984,3 +984,88 @@
     animation: none !important;
   }
 }
+
+/* Location card (src/report/Location.tsx): each limit is a native range input whose thumb is drawn as the limit tick.
+   8px wide, so the ruler's marks sit 4px in from each end, where the thumb's centre can reach. */
+.lh-limit {
+  appearance: none;
+  background: transparent;
+  cursor: ew-resize;
+}
+.lh-limit::-webkit-slider-runnable-track { height: 100%; background: transparent; }
+.lh-limit::-webkit-slider-thumb {
+  appearance: none;
+  width: 8px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--color-forest);
+  box-shadow: 0 0 0 2px var(--color-paper);
+}
+.lh-limit::-moz-range-thumb {
+  width: 8px;
+  height: 20px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--color-forest);
+  box-shadow: 0 0 0 2px var(--color-paper);
+}
+.lh-limit:focus-visible { outline: none; }
+.lh-limit:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--color-paper), 0 0 0 4px var(--color-green-mid); }
+.lh-limit:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--color-paper), 0 0 0 4px var(--color-green-mid); }
+
+/* Report shelves (src/report/Answers.tsx): a question opens its detail under it. Grid rows 0fr → 1fr animates to the
+   content's own height with no measuring (the Audience cards' trick); the detail drops 6px into place as it fades in,
+   and on close it lifts and fades with the same curve, so a fast second press retargets instead of restarting. */
+.lh-shelf {
+  grid-template-rows: 0fr;
+}
+.lh-shelf.is-open {
+  grid-template-rows: 1fr;
+}
+.lh-shelf-body {
+  opacity: 0;
+  translate: 0 -6px;
+}
+.lh-shelf.is-open .lh-shelf-body {
+  opacity: 1;
+  translate: 0 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lh-shelf {
+    transition: grid-template-rows 280ms var(--ease-out-expo);
+  }
+  .lh-shelf-body {
+    transition:
+      opacity 220ms var(--ease-out-expo),
+      translate 280ms var(--ease-out-expo);
+  }
+  .lh-shelf.is-open .lh-shelf-body {
+    transition-delay: 40ms;
+  }
+  @starting-style {
+    .lh-shelf.is-open .lh-shelf-body {
+      opacity: 0;
+      translate: 0 -6px;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lh-shelf-body {
+    translate: none;
+    transition: opacity 150ms ease-out;
+  }
+}
+
+/* Location rulers: each distance dot travels out from the plot (the ruler's left end) to where the place is, one row
+   after another, when the shelf opens (it remounts, so this plays on every opening). Three dots: left is fine here. */
+@media (prefers-reduced-motion: no-preference) {
+  .lh-dot {
+    animation: lh-dot 700ms var(--ease-out-expo) var(--d, 0ms) both;
+  }
+}
+@keyframes lh-dot {
+  from {
+    left: 0;
+    opacity: 0;
+  }
+}

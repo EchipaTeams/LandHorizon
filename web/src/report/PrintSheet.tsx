@@ -1,11 +1,12 @@
 import { Logo } from '../components/Logo'
-import { ANSWERS, formatHa, periods, summary } from '../api/display'
+import { ANSWERS, formatHa, periods, statusOf, summary, type Track } from '../api/display'
 import type { Report } from '../lib/account'
 import { AnswerCard, AnswerVisual, DISCLAIMER, OverallVerdict } from './Answers'
+import { LocationPrint, type Limits } from './Location'
 import { longDate } from './ui'
 
 /** The PDF: one A4 page, shown only when printing (Felt's print layout: logo, map, legend, sources) */
-export function PrintSheet({ image, report }: { image: string; report: Report }) {
+export function PrintSheet({ image, report, track, limits }: { image: string; report: Report; track: Track | null; limits: Limits }) {
   const { plot, data, place, mock } = report
   const corners = plot.coordinates[0].slice(0, -1).map(([lon, lat]) => `${lat.toFixed(6)}, ${lon.toFixed(6)}`)
   return (
@@ -44,9 +45,10 @@ export function PrintSheet({ image, report }: { image: string; report: Report })
       </div>
       <div className="mt-2 grid grid-cols-[1.5fr_1fr_1fr] gap-2.5 text-[0.75rem] [&_article]:!p-3 [&_article]:!shadow-none [&_article]:border [&_article]:border-forest/15 [&_h2]:!text-[0.8125rem] [&_li]:!text-[0.6875rem] [&_p.font-display]:!text-[1.125rem]">
         {ANSWERS.map(({ id, title, of }) => (
-          <AnswerCard key={id} title={title} a={of(data)} visual={<AnswerVisual id={id} d={data} />} />
+          <AnswerCard key={id} title={title} a={of(data)} status={statusOf(id, data, of(data))} visual={<AnswerVisual id={id} d={data} />} />
         ))}
       </div>
+      {data.location && <LocationPrint loc={data.location} track={track} limits={limits} />}
       <footer className="mt-3 border-t border-forest/15 pt-2 text-[0.5625rem] leading-relaxed text-ink-mute">
         <span className="font-medium text-forest">{DISCLAIMER}</span> Unknown means the satellites could not measure it
         here. Contains modified Copernicus Sentinel data and Copernicus Emergency Management Service information (GFM);
