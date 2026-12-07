@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 // @ts-expect-error TS2307
 import assert from 'node:assert/strict'
-import { distance, flood, floodGrid, fromRuler, isEvidence, judge, LIMITS, locationShort, locationVerdict, MAX_HA, meaning, nudge, tooLarge, onRuler, terrain, type Evidence, type Nearest } from './display.ts'
+import { croplandNote, distance, flood, floodAt, floodGrid, isFloodMap, fromRuler, isEvidence, judge, LIMITS, locationShort, locationVerdict, MAX_HA, meaning, nudge, tooLarge, onRuler, terrain, type Evidence, type Nearest } from './display.ts'
 import mock from './mock.json' with { type: 'json' }
 
 const ok = { status: 'not_flagged' as const, reasons: ['the plot lies a median 4 m above the nearest drainage, over 2 m'] }
@@ -174,4 +174,42 @@ test('terrain: the reason comes first, not a definition the card title already g
 test('plot size: over 100 ha is refused with the size and the limit in the message', () => {
   assert.equal(MAX_HA, 100)
   assert.match(tooLarge(412.3), /^This plot is 412(\.\d+)? ha\. The largest plot we check is 100 ha/)
+})
+
+// ---- Flood map (POST /flood-map): the player under the report map ----
+
+test('flood map: a date sits on the period line by its day, start 0, end 1', () => {
+  assert.equal(floodAt('2015-01-01', '2015-01-01', '2025-01-01'), 0)
+  assert.equal(floodAt('2025-01-01', '2015-01-01', '2025-01-01'), 1)
+  assert.ok(Math.abs(floodAt('2020-01-01', '2015-01-01', '2025-01-01') - 0.5) < 0.001)
+})
+
+test('flood map: the farmland note per date follows architecture.md, and says nothing without land cover', () => {
+  assert.equal(croplandNote(0.98), 'This detection was on farmland, where radar flood detections can include false alarms.')
+  assert.equal(croplandNote(0.1), "This detection was mostly not on farmland, so it doesn't look like the known farmland false alarm.")
+  assert.equal(croplandNote(null), null)
+})
+
+const fm = {
+  status: 'measured',
+  period_start: '2015-01-01',
+  period_end: '2025-04-13',
+  floods: {
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: [[[[27.7, 45.7], [27.71, 45.7], [27.71, 45.71], [27.7, 45.7]]]] }, properties: { index: 0, date: '2024-05-25', wet_fraction: 0.2, cropland_share: 0 } },
+    ],
+  },
+  not_seen: null,
+  permanent_water: null,
+}
+
+test('flood map: an answer is checked before it is drawn', () => {
+  assert.ok(isFloodMap(fm))
+  assert.ok(isFloodMap({ ...fm, status: 'unknown', floods: { type: 'FeatureCollection', features: [] } }))
+  assert.ok(isFloodMap({ ...fm, not_seen: { type: 'MultiPolygon', coordinates: [] } }))
+  assert.ok(!isFloodMap({ ...fm, status: 'dry' }))
+  assert.ok(!isFloodMap({ ...fm, floods: null }))
+  assert.ok(!isFloodMap({ ...fm, floods: { type: 'FeatureCollection', features: [{ ...fm.floods.features[0], properties: { date: '2024-05-25' } }] } }))
+  assert.ok(!isFloodMap(null))
 })

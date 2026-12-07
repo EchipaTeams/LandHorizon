@@ -18,7 +18,7 @@ export const AREA_BBOX = [27.5, 45.35, 28.25, 45.85] as const
 export const FARMLAND_CAVEAT =
   "On farmland, radar flood detections can include false alarms. GFM's documentation names 'certain growing conditions and agricultural practices over cropland' as a cause."
 
-const pct = (x: number) => (x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`) // never 0% for a little water
+export const pct = (x: number) => (x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`) // never 0% for a little water
 export const day = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
@@ -392,4 +392,35 @@ export function fromRuler(t: number, searchKm: number) {
 export function nudge(d: number, dir: 1 | -1, searchKm: number) {
   const nice = [...Array.from({ length: 9 }, (_, i) => (i + 1) / 10), ...Array.from({ length: 18 }, (_, i) => (i + 2) / 2), ...Array.from({ length: 40 }, (_, i) => i + 10)].filter((v) => v < searchKm)
   return dir === 1 ? (nice.find((v) => v > d) ?? d) : (nice.filter((v) => v < d).at(-1) ?? d)
+}
+
+// ---- Flood map (POST /flood-map): where on the plot water was seen, date by date ----
+
+export type FloodMap = components['schemas']['FloodMap']
+export type FloodDay = FloodMap['floods']['features'][number]
+
+/** Where a date sits on the period line, 0 (start) to 1 (end) */
+export const floodAt = (iso: string, start: string, end: string) =>
+  (Date.parse(iso) - Date.parse(start)) / (Date.parse(end) - Date.parse(start))
+
+/** The land-cover note for one flood date, in architecture.md's words; nothing when there's no land-cover data.
+ *  shortcut: "high" is half or more cropland; the docs give no cut-off, ask the lead if one is agreed */
+export function croplandNote(share: number | null): string | null {
+  if (share === null) return null
+  return share >= 0.5
+    ? 'This detection was on farmland, where radar flood detections can include false alarms.'
+    : "This detection was mostly not on farmland, so it doesn't look like the known farmland false alarm."
+}
+
+const isMulti = (g: unknown) => g === null || (obj(g) && g.type === 'MultiPolygon' && Array.isArray(g.coordinates))
+const isFloodDay = (f: unknown) =>
+  obj(f) && obj(f.properties) && isMulti(f.geometry) && f.geometry !== null && num(f.properties.index) && date(f.properties.date) &&
+  num(f.properties.wet_fraction) && (f.properties.cropland_share === null || num(f.properties.cropland_share))
+
+export function isFloodMap(x: unknown): x is FloodMap {
+  return (
+    obj(x) && status(x) && date(x.period_start) && date(x.period_end) &&
+    obj(x.floods) && Array.isArray(x.floods.features) && x.floods.features.every(isFloodDay) &&
+    isMulti(x.not_seen) && isMulti(x.permanent_water)
+  )
 }

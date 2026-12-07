@@ -16,7 +16,7 @@ import {
 } from 'terra-draw'
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
 import { ArrowUpRight } from '@phosphor-icons/react'
-import { AREA_BBOX, areaHa, formatHa, insideArea, MAX_HA, type Polygon } from '../api/display'
+import { AREA_BBOX, areaHa, formatHa, insideArea, MAX_HA, type FloodMap, type Polygon } from '../api/display'
 
 setWorkerUrl(workerUrl)
 
@@ -50,6 +50,10 @@ export type PlotMapHandle = {
   fitBounds(bbox: [number, number, number, number]): void
   setLayer(layer: Layer): void
   snapshot(plot: Polygon): Promise<string>
+  /** Draws where water was seen (null takes it off) and frames the plot above the player */
+  showFloods(fm: FloodMap | null, plot: Polygon): void
+  /** Crossfades to one flood date (an index into fm.floods) */
+  floodDay(index: number): void
 }
 
 const lime = '#c5f54a'
@@ -57,6 +61,28 @@ const lime = '#c5f54a'
 const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf'
 // Dot + survey line + the widest label, plus a margin: room the callout needs to the right of the plot
 const LABEL_W = 310
+// The flood map's layers: two water layers take turns, so one date fades into the next
+const WATER = ['fm-water-a', 'fm-water-b']
+const FM_LAYERS = ['fm-not-seen', 'fm-lake', ...WATER, 'fm-outline']
+const FM_SOURCES = ['fm-days', 'fm-not-seen', 'fm-lake', 'fm-outline']
+const NONE: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+/** Grey hatching for the parts no pass could see: unknown, never dry (the report's hatch, as a map pattern) */
+function hatch() {
+  const c = document.createElement('canvas')
+  c.width = c.height = 16
+  const g = c.getContext('2d')!
+  g.fillStyle = 'rgba(8,32,25,0.45)'
+  g.fillRect(0, 0, 16, 16)
+  g.strokeStyle = 'rgba(238,242,234,0.7)'
+  g.lineWidth = 1.5
+  for (const o of [-16, 0, 16]) {
+    g.beginPath()
+    g.moveTo(o, 16)
+    g.lineTo(o + 16, 0)
+    g.stroke()
+  }
+  return { width: 16, height: 16, data: new Uint8Array(g.getImageData(0, 0, 16, 16).data.buffer) }
+}
 const shapeStyles = { fillColor: lime, fillOpacity: 0.18, outlineColor: lime, outlineWidth: 2.5 } as const
 
 export function PlotMap({
@@ -97,6 +123,7 @@ export function PlotMap({
   })
   const [area, setArea] = useState<{ ha: number; done: boolean; inside: boolean; flip: boolean } | null>(null)
   const lastRing = useRef<number[][] | null>(null)
+  const front = useRef(0) // which of the two water layers shows the current flood date
   // Bumped when a plot is finished or shown, so its callout draws itself once (not on every edit drag)
   const [drawn, setDrawn] = useState(0)
 
@@ -331,13 +358,59 @@ export function PlotMap({
     },
     async snapshot(plot) {
       const m = map.current!
+      // The PDF caption explains the outline only: no water on the photo
+      for (const id of FM_LAYERS) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', 'none')
       // Frame the plot and every note, so the notes end up in the PDF too
       const lons = [...plot.coordinates[0].map((p) => p[0]), ...notes.current.map((n) => n.lon)]
       const lats = [...plot.coordinates[0].map((p) => p[1]), ...notes.current.map((n) => n.lat)]
       m.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: 90, maxZoom: 18, animate: false })
       await new Promise((r) => (m.once('idle', r), m.triggerRepaint()))
       // Read the canvas inside a render event: WebGL clears it afterwards (no preserveDrawingBuffer needed)
-      return new Promise<string>((r) => (m.once('render', () => r(m.getCanvas().toDataURL('image/jpeg', 0.9))), m.triggerRepaint()))
+      const image = await new Promise<string>((r) => (m.once('render', () => r(m.getCanvas().toDataURL('image/jpeg', 0.9))), m.triggerRepaint()))
+      for (const id of FM_LAYERS) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', 'visible')
+      return image
+    },
+    showFloods(fm, plot) {
+      const m = map.current!
+      for (const id of FM_LAYERS) if (m.getLayer(id)) m.removeLayer(id)
+      for (const id of FM_SOURCES) if (m.getSource(id)) m.removeSource(id)
+      labelEl.style.visibility = fm ? 'hidden' : '' // the player names what is on the map; the plot's label would sit under it
+      if (!fm) return
+      if (!m.hasImage('fm-hatch')) m.addImage('fm-hatch', hatch(), { pixelRatio: 2 })
+      m.addSource('fm-days', { type: 'geojson', data: fm.floods as GeoJSON.FeatureCollection })
+      m.addSource('fm-not-seen', { type: 'geojson', data: fm.not_seen ?? NONE })
+      m.addSource('fm-lake', { type: 'geojson', data: fm.permanent_water ?? NONE })
+      m.addSource('fm-outline', { type: 'geojson', data: plot })
+      // Above the plot's lime fill (it would tint the water green), under a fresh copy of its outline: the water's 10 m
+      // squares can reach a few metres past the plot's edge
+      m.addLayer({ id: 'fm-not-seen', type: 'fill', source: 'fm-not-seen', paint: { 'fill-pattern': 'fm-hatch' } })
+      m.addLayer({ id: 'fm-lake', type: 'fill', source: 'fm-lake', paint: { 'fill-color': '#d7e6f1', 'fill-opacity': 0.85 } })
+      const fade = matchMedia('(prefers-reduced-motion: no-preference)').matches ? 450 : 0
+      WATER.forEach((id, i) =>
+        m.addLayer({
+          id,
+          type: 'fill',
+          source: 'fm-days',
+          filter: ['==', ['get', 'index'], 0],
+          paint: { 'fill-color': '#3f7fb0', 'fill-outline-color': 'rgba(215,230,241,0.5)', 'fill-opacity': i === 0 ? 0.9 : 0, 'fill-opacity-transition': { duration: fade, delay: 0 } },
+        }),
+      )
+      m.addLayer({ id: 'fm-outline', type: 'line', source: 'fm-outline', paint: { 'line-color': lime, 'line-width': 2.5 } })
+      front.current = 0
+      const lons = plot.coordinates[0].map((p) => p[0])
+      const lats = plot.coordinates[0].map((p) => p[1])
+      // Room at the bottom for the player, on the right for the plot's label
+      m.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: { top: 120, bottom: 240, left: 140, right: 140 }, maxZoom: 17.5 })
+    },
+    floodDay(index) {
+      const m = map.current!
+      if (!m.getLayer(WATER[0])) return
+      // The hidden layer takes the new date, then the two swap opacity
+      const back = 1 - front.current
+      m.setFilter(WATER[back], ['==', ['get', 'index'], index])
+      m.setPaintProperty(WATER[back], 'fill-opacity', 0.9)
+      m.setPaintProperty(WATER[front.current], 'fill-opacity', 0)
+      front.current = back
     },
     async setLayer(layer) {
       const m = map.current!

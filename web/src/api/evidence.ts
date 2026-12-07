@@ -1,22 +1,29 @@
-import { errorMessage, isEvidence, type Evidence, type Polygon } from './display'
+import { errorMessage, isEvidence, isFloodMap, type Evidence, type Polygon } from './display'
 import mock from './mock.json'
 
 /** Developer-only switch (VITE_MOCK=1). Never a fallback: when the API fails, the user sees the error. */
 export const MOCK = import.meta.env.VITE_MOCK === '1'
 
-type Result = { ok: true; data: Evidence } | { ok: false; message: string }
+type Result<T> = { ok: true; data: T } | { ok: false; message: string }
 
 /** One POST per plot, same origin: Vite (dev) and Vercel (prod) forward /evidence to the API. */
-export async function getEvidence(plot: Polygon, signal?: AbortSignal): Promise<Result> {
+export async function getEvidence(plot: Polygon, signal?: AbortSignal): Promise<Result<Evidence>> {
   if (MOCK) return { ok: true, data: mock as Evidence }
+  return post('/evidence', plot, isEvidence, signal)
+}
+
+/** Where on the plot water was seen, date by date. Never in mock mode: there is no mock flood map. */
+export const getFloodMap = (plot: Polygon, signal?: AbortSignal) => post('/flood-map', plot, isFloodMap, signal)
+
+async function post<T>(path: string, plot: Polygon, valid: (x: unknown) => x is T, signal?: AbortSignal): Promise<Result<T>> {
   let res: Response
   try {
-    res = await fetch('/evidence', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plot), signal })
+    res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plot), signal })
   } catch {
     return { ok: false, message: errorMessage(0) }
   }
   const body = await res.json().catch(() => null)
-  if (res.ok) return isEvidence(body) ? { ok: true, data: body } : { ok: false, message: errorMessage(res.status) }
+  if (res.ok) return valid(body) ? { ok: true, data: body } : { ok: false, message: errorMessage(res.status) }
   // The API always answers errors in JSON; anything else came from the proxy, i.e. the API is unreachable.
   // Except 429: the server's rate limit may answer in plain text, and "wait a minute" is the right message then.
   const reached = body !== null || res.status === 429

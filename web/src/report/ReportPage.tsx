@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowDown, ArrowLeft, Check as CheckIcon, FilePdf, LinkSimple, MapPin, Mountains, SignIn, Waves } from '@phosphor-icons/react'
 import { Logo } from '../components/Logo'
 import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isPolygon, LIMITS, MAX_HA, tooLarge, TRACKS, type Polygon, type Track } from '../api/display'
-import { getEvidence, MOCK, placeName } from '../api/evidence'
+import { getEvidence, getFloodMap, MOCK, placeName } from '../api/evidence'
 import { currentUser, deleteReport, loadReports, logOut, read, saveReport, write, type Report, type SavedReport } from '../lib/account'
 import { DRAW_ZOOM, PlotMap, type Layer, type PlotMapHandle, type Tool } from './PlotMap'
 import { HINTS } from './hints'
 import { MapTopBar, ToolRail, type Recent } from './Toolbar'
 import { ReportView } from './Answers'
+import { FloodPlayer, type Floods } from './Floods'
 import { ArrowButton } from './Buttons'
 import { Help, MyReports, Samples, type Sample } from './Panels'
 import { PrintSheet } from './PrintSheet'
@@ -58,6 +59,8 @@ export function ReportPage() {
   const [reports, setReports] = useState(loadReports)
   const [print, setPrint] = useState<{ image: string; report: Report } | null>(null)
   const [track, setTrack] = useState(loadTrack)
+  const [floods, setFloods] = useState<Floods>({ at: 'off' })
+  const floodsReq = useRef<AbortController | null>(null)
   const [limits, setLimits] = useState<Limits>(LIMITS) // moved limits last until the page is left
   const use: Use = { track, limits, onLimits: setLimits, onTrack: (t) => (setTrack(t), write(TRACK_KEY, t)) }
 
@@ -215,6 +218,34 @@ export function ReportPage() {
     run(p)
   }
 
+  // Any change to the check (a new plot, an edit, a new report) takes the flood map off: it belongs to one report
+  useEffect(() => {
+    floodsReq.current?.abort()
+    map.current?.showFloods(null, { type: 'Polygon', coordinates: [] })
+    setFloods({ at: 'off' })
+  }, [check])
+
+  /** The report's "Play it on the map": one /flood-map request, then the player steps through its dates */
+  async function toggleFloods() {
+    if (check.at !== 'done') return
+    if (floods.at === 'on' || floods.at === 'loading') {
+      floodsReq.current?.abort()
+      map.current?.showFloods(null, check.report.plot)
+      return setFloods({ at: 'off' })
+    }
+    setFloods({ at: 'loading' })
+    const ac = (floodsReq.current = new AbortController())
+    const r = await getFloodMap(check.report.plot, ac.signal)
+    if (ac.signal.aborted) return
+    if (!r.ok) return setFloods({ at: 'error', message: r.message })
+    map.current?.showFloods(r.data, check.report.plot)
+    setFloods({ at: 'on', map: r.data, index: 0 })
+  }
+  const floodIndex = useCallback((i: number) => {
+    map.current?.floodDay(i)
+    setFloods((f) => (f.at === 'on' ? { ...f, index: i } : f))
+  }, [])
+
   function switchLayer(l: Layer) {
     map.current?.setLayer(l)
     setLayer(l)
@@ -310,6 +341,7 @@ export function ReportPage() {
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 z-[5] rounded-[inherit] bg-[linear-gradient(180deg,rgba(8,32,25,0.42)_0%,rgba(8,32,25,0)_20%,rgba(8,32,25,0)_78%,rgba(8,32,25,0.38)_100%)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.07)]"
             />
+            {floods.at === 'on' && <FloodPlayer fm={floods.map} index={floods.index} onIndex={floodIndex} onClose={toggleFloods} />}
             {/* While a check runs, the hero's lime scan sweeps the map */}
             {check.at === 'loading' && (
               <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[6] overflow-hidden">
@@ -342,6 +374,8 @@ export function ReportPage() {
                   tool={tool}
                   zoomedIn={zoomedIn}
                   use={use}
+                  floods={floods}
+                  onFloods={toggleFloods}
                   onDraw={() => pickTool('polygon')}
                   onRun={() => plot && run(plot)}
                   onSamples={() => setView('samples')}
@@ -377,8 +411,10 @@ export function ReportPage() {
   )
 }
 
-function CheckPanel({ check, plot, tool, zoomedIn, use, onDraw, onRun, onSamples, onCancel }: {
+function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw, onRun, onSamples, onCancel }: {
   check: Check
+  floods: Floods
+  onFloods: () => void
   plot: Polygon | null
   tool: Tool | null
   zoomedIn: boolean
@@ -395,7 +431,7 @@ function CheckPanel({ check, plot, tool, zoomedIn, use, onDraw, onRun, onSamples
     </p>
   )
 
-  if (check.at === 'done') return <ReportView report={check.report} saved={check.saved} hint={hint} use={use} onRun={onRun} onDraw={onDraw} />
+  if (check.at === 'done') return <ReportView report={check.report} saved={check.saved} hint={hint} use={use} floods={floods} onFloods={onFloods} onRun={onRun} onDraw={onDraw} />
 
   if (check.at === 'loading')
     return (

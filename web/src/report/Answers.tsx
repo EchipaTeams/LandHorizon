@@ -4,6 +4,7 @@ import { ANSWERS, day, floodGrid, formatHa, locationShort, locationVerdict, mean
 import { Fold, StatusChip } from './Bits'
 import type { Report } from '../lib/account'
 import { GroundChart, HeightChart } from './Charts'
+import { FloodCard, type Floods } from './Floods'
 import { LocationBody } from './Location'
 import type { Use } from './ReportPage'
 import { at, card, outlineBtn, longDate } from './ui'
@@ -13,7 +14,7 @@ export const DISCLAIMER =
   "Informational demo, not professional advice, no guarantee. Not flagged doesn't mean safe. Check with the authorities or an expert before buying or building."
 
 /** A finished check: the buyer's questions answered in one line each, then a card per question with its detail folded */
-export function ReportView({ report, saved, hint, use, onRun, onDraw }: { report: Report; saved: boolean; hint: ReactNode; use: Use; onRun: () => void; onDraw: () => void }) {
+export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, onDraw }: { report: Report; saved: boolean; hint: ReactNode; use: Use; floods: Floods; onFloods: () => void; onRun: () => void; onDraw: () => void }) {
   const d = report.data
   return (
     <section aria-label="Report">
@@ -48,6 +49,7 @@ export function ReportView({ report, saved, hint, use, onRun, onDraw }: { report
         {/* Reports saved before 6 Dec 2026 have no location */}
         {d.location && <LocationShelf loc={d.location} use={use} />}
       </ul>
+      <FloodCard d={d} floods={floods} onToggle={onFloods} />
       <Meaning d={d} />
       <div style={at(300)} className="lh-fade mt-6">
         <button type="button" onClick={onDraw} className={`${outlineBtn} w-full`}>Check another plot</button>
