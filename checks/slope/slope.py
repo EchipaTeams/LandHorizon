@@ -24,8 +24,9 @@ in five, and the check stops there.
   uv run python checks/slope/slope.py
   uv run python checks/slope/slope.py --seed 1
 
-Needs data/processed/ground.tif and worldcover.tif. Downloads two 30 m DEM tiles (about 25 MB each) once into run/
-next to this file (not to be pushed).
+Needs data/processed/ground.tif and worldcover.tif. The first run reads the AOI window of two 30 m DEM tiles over
+HTTP (internet needed) and caches the warped DEM, about 21 MB, as run/dem_3035.tif next to this file (not to be
+pushed). Delete it if ground.tif's extent changes.
 """
 import argparse
 import json
@@ -82,7 +83,10 @@ def dem_on_grid(ground):
 def slope_and_roughness(dem):
     dz_dy, dz_dx = np.gradient(dem, CELL)
     slope = np.degrees(np.arctan(np.hypot(dz_dx, dz_dy)))
-    stack = [np.roll(np.roll(dem, i, 0), j, 1) for i in (-1, 0, 1) for j in (-1, 0, 1)]
+    # The 3x3 neighbours, with NaN beyond the grid's edge (np.roll would wrap the opposite edge in).
+    h, w = dem.shape
+    pad = np.pad(dem, 1, constant_values=np.nan)
+    stack = [pad[1 + i:1 + i + h, 1 + j:1 + j + w] for i in (-1, 0, 1) for j in (-1, 0, 1)]
     return slope, np.std(stack, axis=0)
 
 
@@ -109,10 +113,14 @@ def table(title, rows):
 
 
 def self_check():
-    """A 10 % ramp (rising 3 m over each 30 m pixel) must read 5.7 degrees, a flat surface 0."""
+    """A 10 % ramp (rising 3 m over each 30 m pixel), along x and along y, must read 5.7 degrees and a roughness of
+    sqrt(6) m (its 3x3 window holds -3, 0 and +3 m three times each); a flat surface 0; the grid's edge no roughness."""
     ramp = np.tile(np.arange(20, dtype="float64") * 3.0, (20, 1))
-    s, r = slope_and_roughness(ramp)
-    assert abs(s[10, 10] - np.degrees(np.arctan(0.1))) < 1e-6 and r[10, 10] > 0
+    for surface in (ramp, ramp.T):
+        s, r = slope_and_roughness(surface)
+        assert abs(s[10, 10] - np.degrees(np.arctan(0.1))) < 1e-6, s[10, 10]
+        assert abs(r[10, 10] - np.sqrt(6)) < 1e-9, r[10, 10]
+        assert np.isnan(r[0, 0]) and np.isnan(r[-1, -1])
     assert np.allclose(slope_and_roughness(np.full((20, 20), 7.0))[0], 0)
 
 
@@ -148,13 +156,18 @@ def main():
     rng = random.Random(a.seed)
     with rasterio.open(nearby.COVER) as cover:
         squares, _ = nearby.cropland_squares(rng, a.n, band, gtf, cover)
-    rows = [{**of_plot(f["geometry"], slope, rough, tf), "measured": f["measured"]} for f in squares]
+    rows = []
+    for f in squares:
+        if s := of_plot(f["geometry"], slope, rough, tf):  # None: no DEM pixel with data inside
+            rows.append({**s, "measured": f["measured"], "area_ha": f["area_ha"]})
+    if len(rows) < len(squares):
+        print(f"\n{len(squares) - len(rows)} of {len(squares)} squares left out: no DEM pixel with data inside")
     unknown = [r for r in rows if not r["measured"]]
     table(f"Random cropland squares, all (seed {a.seed})", rows)
     table("Random cropland squares, ground unknown", unknown)
     by_size = {}
     for lo, hi in ((1, 3), (3, 6), (6, 10)):
-        grp = [r for r, f in zip(rows, squares) if not r["measured"] and lo <= f["area_ha"] < hi]
+        grp = [r for r in unknown if lo <= r["area_ha"] < hi]
         by_size[(lo, hi)] = share(grp, "slope_med", SLOPING)
     print("sloping share by size (unknown): " + ", ".join(f"{lo}-{hi} ha {v:.0%}" for (lo, hi), v in by_size.items()))
 
