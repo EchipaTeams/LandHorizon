@@ -18,7 +18,7 @@ export const AREA_BBOX = [27.5, 45.35, 28.25, 45.85] as const
 export const FARMLAND_CAVEAT =
   "On farmland, radar flood detections can include false alarms. GFM's documentation names 'certain growing conditions and agricultural practices over cropland' as a cause."
 
-const pct = (x: number) => (x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`) // never 0% for a little water
+export const pct = (x: number) => (x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`) // never 0% for a little water
 export const day = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
@@ -97,7 +97,7 @@ export function meaning(e: Evidence): string[] {
     g.status === 'unknown' || g.velocity_mm_yr == null
       ? 'Ground movement could not be measured here. If you plan to build, a geotechnical study is the way to know.'
       : `The ground moves ${g.velocity_mm_yr > 0 ? '+' : ''}${g.velocity_mm_yr.toFixed(1)} mm a year on average. If you plan to build, a geotechnical study tells you what that means for foundations.`,
-    'LandHorizon is a screening tool, not a geotechnical study or land survey. Have the plot checked on site before you buy.',
+    'Before you buy, have the plot checked on site.', // the screening-tool line is in the panel's footer
   ]
 }
 
@@ -126,7 +126,7 @@ export function terrain(e: Evidence): Answer {
   return {
     status: 'measured',
     value: `${e.terrain.hand_m} m`,
-    lines: ['How high the plot sits above the nearest stream or drainage channel.', ...why],
+    lines: why.length ? why : ['How high the plot sits above the nearest stream or drainage channel.'], // old reports have no reasons
     source,
   }
 }
@@ -193,14 +193,29 @@ export function areaHa(ring: number[][]): number {
 
 export const formatHa = (ha: number) => (ha < 10 ? `${ha.toFixed(2)} ha` : `${Math.round(ha)} ha`)
 
+/** The largest plot a check accepts (mibu, 6 Dec 2026): a plot, not a district.
+ *  shortcut: the API has no size cap yet (Matei's plan task 5); set this to his number when it lands */
+export const MAX_HA = 100
+export const tooLarge = (ha: number) => `This plot is ${formatHa(ha)}. The largest plot we check is ${MAX_HA} ha: zoom in and draw just your plot.`
+
 /** One plain line before the cards: what was measured, what wasn't */
-/** The report's three answers, in the order every view shows them (cards, overview row, My reports, PDF, previews) */
+/** The report's three satellite answers, in the order every view shows them (shelves, step 3, My reports, PDF) */
 export const ANSWERS = [
-  { id: 'flood', title: 'Flood history', short: 'Flood', preview: 'the dates radar saw water', of: flood },
-  { id: 'height', title: 'Height above nearest stream', short: 'Height', preview: 'metres above the stream', of: terrain },
-  { id: 'ground', title: 'Ground movement', short: 'Ground', preview: 'mm a year, or Unknown and why', of: ground },
+  // question: what the buyer asks, the card's title on screen; title: the PDF's plainer heading
+  { id: 'flood', title: 'Flood history', question: 'Has it flooded?', short: 'Flood', of: flood },
+  { id: 'height', title: 'Height above nearest stream', question: 'How high above the nearest stream?', short: 'Height', of: terrain },
+  { id: 'ground', title: 'Ground movement', question: 'Is the ground sinking?', short: 'Ground', of: ground },
 ] as const
 export type AnswerId = (typeof ANSWERS)[number]['id']
+
+/** One status vocabulary for the question list and the cards: the API's verdict where it judges (flood, height),
+ *  else Measured; any unknown answer is incomplete, shown as Unknown */
+export type Status = 'flagged' | 'not_flagged' | 'incomplete' | 'measured'
+export function statusOf(id: AnswerId, e: Evidence, a: Answer): Status {
+  if (a.status === 'unknown') return 'incomplete'
+  const v = id === 'flood' ? e.overall?.flood : id === 'height' ? e.overall?.terrain : undefined // old reports have no overall
+  return v?.status ?? 'measured'
+}
 
 export function summary(e: Evidence): string {
   const unknown = ANSWERS.filter((x) => x.of(e).status === 'unknown').map((x) => x.title.toLowerCase())
@@ -258,6 +273,11 @@ const isVerdict = (x: unknown) => obj(x) && strings(x.reasons) && typeof x.statu
 /** Old reports have no overall; a new one must hold what the report view reads */
 const isOverall = (o: unknown) => isVerdict(o) && isVerdict((o as Record<string, unknown>).flood) && isVerdict((o as Record<string, unknown>).terrain)
 
+const isNearest = (n: unknown) =>
+  obj(n) && typeof n.kind === 'string' && Object.hasOwn(KIND, n.kind) && (n.name === null || typeof n.name === 'string') && (n.distance_km === null || num(n.distance_km))
+const isLocation = (l: unknown) =>
+  obj(l) && num(l.search_km) && Array.isArray(l.nearest) && l.nearest.every(isNearest) && isVerdict(l.residential) && isVerdict(l.industrial)
+
 export function isEvidence(x: unknown): x is Evidence {
   if (!obj(x) || !obj(x.plot) || !obj(x.flood) || !obj(x.ground) || !obj(x.terrain)) return false
   const { plot, flood: f, ground: g, terrain: t } = x
@@ -278,6 +298,129 @@ export function isEvidence(x: unknown): x is Evidence {
     status(t) &&
     (t.hand_m === null || num(t.hand_m)) &&
     (f.water_fraction === undefined || num(f.water_fraction)) &&
-    (x.overall === undefined || isOverall(x.overall))
+    (x.overall === undefined || isOverall(x.overall)) &&
+    (x.location === undefined || isLocation(x.location)) // reports saved before 6 Dec 2026 have no location
+  )
+}
+
+// ---- Location card: straight-line distances from OpenStreetMap, judged for what the user will build ----
+
+export type Location = Evidence['location']
+export type Nearest = Location['nearest'][number]
+export type Kind = Nearest['kind']
+export type Track = 'residential' | 'industrial'
+type Verdict = Location['residential']
+/** max: the limit is the farthest it may be; min: the nearest it may be */
+export type Rule = { kind: Kind; km: number; side: 'max' | 'min' }
+
+/** What the user picks, before the check or on the card; the API judges both, so switching needs no new check */
+export const TRACKS: Record<Track, string> = { residential: 'Homes', industrial: 'Industry' }
+
+/** The API's standard limits (RESIDENTIAL_* and INDUSTRIAL_* in api/main.py), in the API's order.
+ *  shortcut: a copy of the API's constants (Matei OK'd it for the demo, 6 Dec 2026). The test runs judge() with these against
+ *  the API's own verdicts, so a limit changed in api/main.py fails npm test once mock.json is regenerated. */
+export const LIMITS: Record<Track, Rule[]> = {
+  residential: [{ kind: 'town', km: 25, side: 'max' }, { kind: 'main_road', km: 3, side: 'max' }, { kind: 'food', km: 5, side: 'max' }],
+  industrial: [{ kind: 'settlement', km: 0.5, side: 'min' }, { kind: 'main_road', km: 5, side: 'max' }, { kind: 'town', km: 30, side: 'max' }],
+}
+
+/** Card labels. "Centre": OSM maps a settlement as one point, so a plot inside a town can still be 1-2 km from it */
+export const KIND: Record<Kind, string> = {
+  town: 'Town of 10,000+', settlement: 'Village or town centre', main_road: 'Main road', railway: 'Railway line',
+  station: 'Railway station', power_line: 'Power line', food: 'Food shop or market',
+}
+const lower = (k: Kind) => KIND[k].toLowerCase() // the API's words in its reasons
+
+const km = (d: number) => `${d.toFixed(1)} km` // the API rounds to 0.1 and writes "1.0 km", so do we
+
+/** "6.3 km", "touches the plot" (0.0), or "none mapped within 50 km" (null: nothing in OSM, not a measured absence) */
+export const distance = (n: Nearest, searchKm: number) =>
+  n.distance_km === null ? `none mapped within ${searchKm} km` : n.distance_km === 0 ? 'touches the plot' : km(n.distance_km)
+
+/** The API's judge_distances(), for limits the user moved; with LIMITS it gives the API's verdicts word for word (tested) */
+export function judge(nearest: Nearest[], rules: Rule[], searchKm: number): Verdict {
+  const got = new Map(nearest.map((n) => [n.kind, n]))
+  const missing = rules.filter((r) => got.get(r.kind)?.distance_km == null)
+  if (missing.length)
+    return { status: 'incomplete', reasons: missing.map((r) => `no ${lower(r.kind)} mapped within ${searchKm} km (OpenStreetMap can be incomplete)`) }
+  const flagged: string[] = []
+  const fine: string[] = []
+  for (const r of rules) {
+    const n = got.get(r.kind)!
+    const d = n.distance_km!
+    const what = `the nearest ${lower(r.kind)}${n.name ? ` (${n.name})` : ''}${d === 0 ? ' touches or crosses the plot' : ` is ${km(d)} away`}`
+    if (r.side === 'max' ? d > r.km : d < r.km) flagged.push(`${what}, ${r.side === 'max' ? 'over' : 'under'} ${r.km} km`)
+    else fine.push(d === 0 ? what : `${what}, ${r.side === 'max' ? 'within' : 'at least'} ${r.km} km`)
+  }
+  return flagged.length ? { status: 'flagged', reasons: flagged } : { status: 'not_flagged', reasons: fine }
+}
+
+const isCustom = (rules: Rule[], t: Track) => rules.some((r, i) => r.km !== LIMITS[t][i].km)
+
+/** The verdict for the picked track: the API's own while the limits are standard, ours (same rule, tested) once moved */
+export function locationVerdict(loc: Location, t: Track, rules: Rule[]) {
+  return isCustom(rules, t) ? judge(loc.nearest, rules, loc.search_km) : loc[t]
+}
+export { isCustom }
+
+/** The location's answer in the report's question list: which limit fails, in a few words */
+export function locationShort(loc: Location, t: Track | null, rules: Rule[]) {
+  if (!t) return 'Pick homes or industry'
+  const v = locationVerdict(loc, t, rules)
+  if (v.status === 'incomplete') return 'Not all mapped'
+  if (v.status === 'not_flagged') return 'All limits met'
+  const got = new Map(loc.nearest.map((n) => [n.kind, n.distance_km]))
+  return rules
+    .filter((r) => { const d = got.get(r.kind); return d != null && (r.side === 'max' ? d > r.km : d < r.km) })
+    .map((r) => `${KIND[r.kind]} too ${r.side === 'max' ? 'far' : 'close'}`)
+    .join(', ')
+}
+
+const LO = 0.1 // the ruler's left end; 0.0 (touching) sits there too
+/** Where a distance sits on the card's ruler, 0 to 1: a log scale from 0.1 km to the search radius, so 0.5 km and 30 km both read */
+export const onRuler = (d: number, searchKm: number) => Math.min(1, Math.max(0, Math.log(Math.max(d, LO) / LO) / Math.log(searchKm / LO)))
+
+/** A ruler position back to a limit the user can read: 0.1 km steps under 1 km, 0.5 under 10, then whole km.
+ *  Below the search radius, as in api/main.py: a limit at the radius could never be broken. */
+export function fromRuler(t: number, searchKm: number) {
+  const d = LO * (searchKm / LO) ** t
+  const step = d < 1 ? 0.1 : d < 10 ? 0.5 : 1
+  return Math.min(searchKm - 1, Math.max(LO, Number((Math.round(d / step) * step).toFixed(1)))) // toFixed: 3 × 0.1 is 0.30000000000000004
+}
+
+/** The arrow keys on a limit: the next round value up or down (the same steps as fromRuler) */
+export function nudge(d: number, dir: 1 | -1, searchKm: number) {
+  const nice = [...Array.from({ length: 9 }, (_, i) => (i + 1) / 10), ...Array.from({ length: 18 }, (_, i) => (i + 2) / 2), ...Array.from({ length: 40 }, (_, i) => i + 10)].filter((v) => v < searchKm)
+  return dir === 1 ? (nice.find((v) => v > d) ?? d) : (nice.filter((v) => v < d).at(-1) ?? d)
+}
+
+// ---- Flood map (POST /flood-map): where on the plot water was seen, date by date ----
+
+export type FloodMap = components['schemas']['FloodMap']
+export type FloodDay = FloodMap['floods']['features'][number]
+
+/** Where a date sits on the period line, 0 (start) to 1 (end) */
+export const floodAt = (iso: string, start: string, end: string) =>
+  (Date.parse(iso) - Date.parse(start)) / (Date.parse(end) - Date.parse(start))
+
+/** The land-cover note for one flood date, in architecture.md's words; nothing when there's no land-cover data.
+ *  shortcut: "high" is half or more cropland; the docs give no cut-off, ask the lead if one is agreed */
+export function croplandNote(share: number | null): string | null {
+  if (share === null) return null
+  return share >= 0.5
+    ? 'This detection was on farmland, where radar flood detections can include false alarms.'
+    : "This detection was mostly not on farmland, so it doesn't look like the known farmland false alarm."
+}
+
+const isMulti = (g: unknown) => g === null || (obj(g) && g.type === 'MultiPolygon' && Array.isArray(g.coordinates))
+const isFloodDay = (f: unknown) =>
+  obj(f) && obj(f.properties) && isMulti(f.geometry) && f.geometry !== null && num(f.properties.index) && date(f.properties.date) &&
+  num(f.properties.wet_fraction) && (f.properties.cropland_share === null || num(f.properties.cropland_share))
+
+export function isFloodMap(x: unknown): x is FloodMap {
+  return (
+    obj(x) && status(x) && date(x.period_start) && date(x.period_end) &&
+    obj(x.floods) && Array.isArray(x.floods.features) && x.floods.features.every(isFloodDay) &&
+    isMulti(x.not_seen) && isMulti(x.permanent_water)
   )
 }

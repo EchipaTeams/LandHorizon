@@ -16,7 +16,8 @@ import {
 } from 'terra-draw'
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
 import { ArrowUpRight } from '@phosphor-icons/react'
-import { AREA_BBOX, areaHa, formatHa, insideArea, type Polygon } from '../api/display'
+import { createWater } from './Water'
+import { AREA_BBOX, areaHa, formatHa, insideArea, MAX_HA, type FloodMap, type Polygon } from '../api/display'
 
 setWorkerUrl(workerUrl)
 
@@ -34,8 +35,6 @@ const AREA_RING = [[W, S], [E, S], [E, N], [W, N], [W, S]]
 export type Shape = 'polygon' | 'rectangle' | 'circle' | 'freehand'
 export type Tool = Shape | 'text' | 'edit'
 
-/** Above this a plot was almost certainly drawn while zoomed out (a farm plot is rarely over 100 ha) */
-const LARGE_HA = 100
 /** Field level: below this zoom a field can't be seen, so drawing waits (a first plot drawn at 5 km came out at 400+ ha) */
 export const DRAW_ZOOM = 13
 export type Layer = 'satellite' | 'map'
@@ -52,6 +51,10 @@ export type PlotMapHandle = {
   fitBounds(bbox: [number, number, number, number]): void
   setLayer(layer: Layer): void
   snapshot(plot: Polygon): Promise<string>
+  /** Draws where water was seen (null takes it off) and frames the plot above the player */
+  showFloods(fm: FloodMap | null, plot: Polygon): void
+  /** Crossfades to one flood date (an index into fm.floods) */
+  floodDay(index: number): void
 }
 
 const lime = '#c5f54a'
@@ -59,6 +62,27 @@ const lime = '#c5f54a'
 const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf'
 // Dot + survey line + the widest label, plus a margin: room the callout needs to the right of the plot
 const LABEL_W = 310
+// The flood map's map layers; its water is drawn over the map (Water.ts)
+const FM_LAYERS = ['fm-not-seen', 'fm-lake']
+const FM_SOURCES = FM_LAYERS
+const NONE: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+/** Grey hatching for the parts no pass could see: unknown, never dry (the report's hatch, as a map pattern) */
+function hatch() {
+  const c = document.createElement('canvas')
+  c.width = c.height = 16
+  const g = c.getContext('2d')!
+  g.fillStyle = 'rgba(8,32,25,0.45)'
+  g.fillRect(0, 0, 16, 16)
+  g.strokeStyle = 'rgba(238,242,234,0.7)'
+  g.lineWidth = 1.5
+  for (const o of [-16, 0, 16]) {
+    g.beginPath()
+    g.moveTo(o, 16)
+    g.lineTo(o + 16, 0)
+    g.stroke()
+  }
+  return { width: 16, height: 16, data: new Uint8Array(g.getImageData(0, 0, 16, 16).data.buffer) }
+}
 const shapeStyles = { fillColor: lime, fillOpacity: 0.18, outlineColor: lime, outlineWidth: 2.5 } as const
 
 export function PlotMap({
@@ -99,6 +123,8 @@ export function PlotMap({
   })
   const [area, setArea] = useState<{ ha: number; done: boolean; inside: boolean; flip: boolean } | null>(null)
   const lastRing = useRef<number[][] | null>(null)
+  const waterSvg = useRef<SVGSVGElement>(null)
+  const water = useRef<ReturnType<typeof createWater>>(null)
   // Bumped when a plot is finished or shown, so its callout draws itself once (not on every edit drag)
   const [drawn, setDrawn] = useState(0)
 
@@ -254,7 +280,9 @@ export function PlotMap({
     })
     map.current = m
     draw.current = td
+    water.current = createWater(m, waterSvg.current!)
     return () => {
+      water.current?.clear()
       td.stop()
       m.remove()
     }
@@ -333,13 +361,38 @@ export function PlotMap({
     },
     async snapshot(plot) {
       const m = map.current!
+      // The PDF caption explains the outline only: no water on the photo
+      for (const id of FM_LAYERS) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', 'none')
       // Frame the plot and every note, so the notes end up in the PDF too
       const lons = [...plot.coordinates[0].map((p) => p[0]), ...notes.current.map((n) => n.lon)]
       const lats = [...plot.coordinates[0].map((p) => p[1]), ...notes.current.map((n) => n.lat)]
       m.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: 90, maxZoom: 18, animate: false })
       await new Promise((r) => (m.once('idle', r), m.triggerRepaint()))
       // Read the canvas inside a render event: WebGL clears it afterwards (no preserveDrawingBuffer needed)
-      return new Promise<string>((r) => (m.once('render', () => r(m.getCanvas().toDataURL('image/jpeg', 0.9))), m.triggerRepaint()))
+      const image = await new Promise<string>((r) => (m.once('render', () => r(m.getCanvas().toDataURL('image/jpeg', 0.9))), m.triggerRepaint()))
+      for (const id of FM_LAYERS) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', 'visible')
+      return image
+    },
+    showFloods(fm, plot) {
+      const m = map.current!
+      for (const id of FM_LAYERS) if (m.getLayer(id)) m.removeLayer(id)
+      for (const id of FM_SOURCES) if (m.getSource(id)) m.removeSource(id)
+      labelEl.style.visibility = fm ? 'hidden' : '' // the player names what is on the map; the plot's label would sit under it
+      if (!fm) return water.current!.clear()
+      if (!m.hasImage('fm-hatch')) m.addImage('fm-hatch', hatch(), { pixelRatio: 2 })
+      m.addSource('fm-not-seen', { type: 'geojson', data: fm.not_seen ?? NONE })
+      m.addSource('fm-lake', { type: 'geojson', data: fm.permanent_water ?? NONE })
+      // Above the plot's lime fill, which would tint them green; the water itself is drawn over the map (Water.ts)
+      m.addLayer({ id: 'fm-not-seen', type: 'fill', source: 'fm-not-seen', paint: { 'fill-pattern': 'fm-hatch' } })
+      m.addLayer({ id: 'fm-lake', type: 'fill', source: 'fm-lake', paint: { 'fill-color': '#d7e6f1', 'fill-opacity': 0.85 } })
+      water.current!.show(fm, plot)
+      const lons = plot.coordinates[0].map((p) => p[0])
+      const lats = plot.coordinates[0].map((p) => p[1])
+      // The plot right of the date (top left), above the timeline (bottom)
+      m.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: { top: 110, bottom: 200, left: 430, right: 100 }, maxZoom: 17.5 })
+    },
+    floodDay(index) {
+      water.current!.day(index)
     },
     async setLayer(layer) {
       const m = map.current!
@@ -359,6 +412,7 @@ export function PlotMap({
   return (
     <>
       <div ref={box} className="size-full" />
+      <svg ref={waterSvg} aria-hidden="true" style={{ display: 'none' }} className="pointer-events-none absolute inset-0 size-full" />
       {area &&
         createPortal(
           // Like the hero's callouts: the corner pings, the survey line draws out, then the label rises in
@@ -379,10 +433,11 @@ export function PlotMap({
               {area.done && !area.inside && (
                 <p className="mt-1 text-[0.8125rem] font-medium leading-snug text-[#9b2018]">Outside the covered area. Draw it inside the dotted line.</p>
               )}
-              {area.inside && area.ha > LARGE_HA && (
-                <p className="mt-1 text-[0.8125rem] leading-snug text-[#9b2018]">Very large. Zoom in and draw just your plot.</p>
+              {/* Live while drawing: the limit shows the moment the shape grows past it */}
+              {area.inside && area.ha > MAX_HA && (
+                <p className="mt-1 text-[0.8125rem] font-medium leading-snug text-[#9b2018]">Too large: the limit is {MAX_HA} ha. Zoom in and draw just your plot.</p>
               )}
-              {area.done && area.inside && canCheck && (
+              {area.done && area.inside && area.ha <= MAX_HA && canCheck && (
                 <button
                   type="button"
                   onClick={onCheck}

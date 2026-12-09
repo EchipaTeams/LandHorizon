@@ -29,7 +29,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     worker: { format: 'es' }, // MapLibre's worker is an ES module
-    // Same-origin /evidence: forwarded in dev (above); in production vercel.json rewrites it
-    server: { proxy: { '/evidence': { target: api, changeOrigin: true } } },
+    // Same-origin /evidence and /flood-map: forwarded in dev (above); in production vercel.json rewrites it
+    server: { proxy: { '/evidence': { target: api, changeOrigin: true }, '/flood-map': { target: api, changeOrigin: true } } },
   }
 })

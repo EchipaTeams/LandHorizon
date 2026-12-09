@@ -20,6 +20,7 @@ The pipeline turns raw data into COGs **once, ahead of time**, for one pilot reg
 | Ground motion (EGMS Ortho) | EGMS Explorer, login, manual download | `data/raw/` | Locally, from the CSVs (csv + numpy + rasterio), rasterized once (`pipeline/ground.py`) | `ground.tif` |
 | Land cover (ESA WorldCover 2021 v200, CC BY 4.0) | Public COG on AWS (one 3°x3° tile, N45E027), no account | Not downloaded: only the AOI window is read over HTTP | Locally, warped onto the flood grid, nearest neighbour (`pipeline/worldcover.py`) | `worldcover.tif` |
 | Terrain (HAND) | ASF tiles (Copernicus 30 m DEM), public COGs | Not downloaded: only the AOI window is read over HTTP | Locally, rasterio merge + clip (`pipeline/hand.py`) | `hand.tif` |
+| Location (towns, roads, railways, stations, power lines, food shops; 5 Dec 2026) | OpenStreetMap, ODbL, one Overpass query over the AOI + 50 km, no account | `data/raw/osm_location.json` (downloaded once; `--download` repeats it) | Locally, from the raw file, features in EPSG:3035 (`pipeline/location.py`, stdlib + rasterio) | `location.json` (GeoJSON, not a COG) |
 | Validation | Copernicus EMS outlines (EMSR758, EMSR293), PAZ | `data/raw/reference/` | Compared with the flood output (`pipeline/gfm_score.py`) | Precision and recall |
 
 Flood is the core of the project. With GFM it is no longer the heavy layer: the flood detection itself is done by Copernicus. Flood and terrain come first. Ground motion is shown where it exists, because plots of 1 ha or less get only 0–1 EGMS cells.
@@ -53,7 +54,7 @@ v0.2 (10 Nov 2026) set these numbers with the **dry-date test**. That test runs 
   - **`flood_gfm.tif` has no overviews** (26 Nov 2026, F3; approved by the lead in PR #23, 27 Nov, as no code of ours reads overviews). It's still a COG, tiled with the index first, and the values don't change.
     - **Why:** at the 10-year size (~1,200 bands, synthetic test), GDAL's overview step at the end of `flood_gfm.py` ran over 49 min on one core without finishing; without overviews the COG copy took 5.7 min ([flood-validation.md](flood-validation.md#flood-history-2015--13-apr-2025-f3-26-nov-2026)). The real build (27 Nov, 948 bands) wrote the whole file in 2 min 56 s, 81.4 MB.
     - **Nothing needs them today:** `api/main.py` reads full-resolution windows only. The old overviews were cubic-resampled, which means nothing on 0/1 flood bands and pass counts.
-    - **When to revert:** if TiTiler or any map view of the flood layer is added (it would read overviews when zoomed out).
+    - **When to revert:** if TiTiler or any map view of the whole flood layer is added (it would read overviews when zoomed out). `POST /flood-map` doesn't need them: it reads full-resolution pixels under one plot, as `/evidence` does.
     - **How to revert:** delete `OVERVIEWS="NONE"` from the `rio_copy` call at the end of `pipeline/flood_gfm.py` (or `git revert` the commit "flood_gfm: write flood_gfm.tif without COG overviews"), then rebuild. Use nearest resampling (`OVERVIEW_RESAMPLING="NEAREST"`), not GDAL's cubic default, and expect the final write to take an hour or more at ~1,200 bands. Faster option: add the overviews afterwards, to a copy of the file, only for the bands the map shows.
   - `hand.tif` and `ground.tif` keep their overviews.
 - **FastAPI, not Django:** Django's strengths (ORM, admin, auth) assume a database we don't have. FastAPI gives us:
@@ -105,6 +106,18 @@ The JSON `POST /evidence` returns is the contract between backend and frontend. 
 - `algorithm_version`: `gfm-ensemble`.
 - `period_start`, `period_end`: the period the flood history covers, both days inclusive (now 2015-01-01 … 2025-04-13; the 2024-only file gave 2024-01-01 … 2024-12-31). Read from the tags `flood_gfm.py` writes into `flood_gfm.tif`. Added 10 Nov 2026, agreed by the lead.
 
+**Location fields** (5 Dec 2026, additive: `Evidence.location`; nothing existing changed; from `location.json`, OpenStreetMap):
+- `search_km`: how far from the plot the nearest feature is searched (`SEARCH_KM`, 50). `osm_date`: the day OpenStreetMap was downloaded, read from `location.json`; `null` if the file has no date.
+- `nearest`: always seven entries, in this order: `town`, `settlement`, `main_road`, `railway`, `station`, `power_line`, `food`. Each is `{kind, name, distance_km}`. `name` is `null` when OSM gives the feature none (Romanian `name:ro` is preferred).
+- `distance_km`: **straight line** in EPSG:3035 from the plot's edge to the feature, to 0.1 km; `0.0` when the plot touches or crosses it. It is not a road distance, and the card must say "straight-line". **`null` means nothing is mapped within `search_km`, not a measured absence**: OSM can be incomplete.
+- `town` is a Romanian city or town with an OSM `population` of at least `TOWN_MIN_POP` (10,000); `settlement` is any city, town, village or hamlet, as **one OSM point** (the centre), so a plot inside a big village can still be 1 or 2 km from its "nearest" settlement. `food` is a supermarket, convenience shop or marketplace.
+- `residential` and `industrial`: one verdict (`Verdict`, as `overall.flood`) for each track. Both are always returned; the website shows the one for the track the user picked. **Not part of `overall`**, whose rules didn't change. A verdict is `incomplete` when a distance it needs is `null`, never `not_flagged`, even when another rule is already broken.
+  - **Residential**, flagged when the nearest town is over 25 km, the nearest main road over 3 km, or the nearest food shop over 5 km (`RESIDENTIAL_TOWN_MAX_KM`, `RESIDENTIAL_ROAD_MAX_KM`, `RESIDENTIAL_FOOD_MAX_KM`).
+  - **Industrial**, flagged when the nearest village or town centre is under 0.5 km (too close to homes), the nearest main road over 5 km, or the nearest town over 30 km (`INDUSTRIAL_SETTLEMENT_MIN_KM`, `INDUSTRIAL_ROAD_MAX_KM`, `INDUSTRIAL_TOWN_MAX_KM`). Railway, station and power line are returned and shown but decide nothing.
+  - Each reason names the distance and the limit. An import-time assert in `api/main.py` keeps every maximum under `SEARCH_KM`, because a distance past it is `null`, never "over".
+- **A missing or unreadable `location.json` is a 503**, with the pipeline command, never `unknown` or `null` distances. So is one built with a smaller buffer than `SEARCH_KM` or another CRS.
+- **Licence:** ODbL. Wherever the distances are shown, the site must credit "© OpenStreetMap contributors".
+
 **Ground fields** (real since 16 Nov 2026, from `ground.tif`; the shape of the model didn't change):
 - `n_cells`: EGMS cells (100 m) **with data** whose **centre is inside the plot**, the same rule as `pipeline/ground.py --plots`. Flood and terrain take every pixel a plot touches; for 100 m cells that would give a 0.5 ha plot the motion of a building next to it. It is filled when the status is `unknown` for lack of cells too, as flood keeps `n_passes`, so the answer says how much data sits behind it. Since 23 Nov 2026 `unknown` no longer means 0 cells: a plot can be `unknown` with `n_cells` 1.
 - `velocity_mm_yr`: median vertical velocity of those cells, in mm/yr (negative = sinking), to 0.1 as EGMS delivers it.
@@ -125,6 +138,12 @@ Rules:
 - Every layer carries a `status` (`measured` / `unknown`) and how much data sits behind it (`n_passes`, `n_cells`, ...).
 - A plot with no data must come out as unknown, never as low or medium.
 - Contract changes need the lead's review, because they break the frontend.
+
+## The report page (website, 7 Dec 2026, mibu)
+- **Four question rows** ("Has it flooded?", "How high above the nearest stream?", "Is the ground sinking?", "Is the location right for homes/industry?"), each a one-line answer and one status chip (Flagged / Not flagged / Unknown / Measured, `statusOf()` in `web/src/api/display.ts`). Pressing a row opens its detail. The PDF still prints every note and source on one A4 page.
+- **Location:** Homes or Industry (the API's `residential` / `industrial`). No verdict until the user picks once; the pick is remembered in the browser. One distance ruler per kind; users may move a limit (agreed with Matei), and then the website judges with `judge()`, a port of `judge_distances`. `LIMITS` copies the API's constants; a test runs `judge()` against the API's own verdicts, so a changed limit in `api/main.py` fails `npm test`.
+- **Plot size:** the website refuses plots over 100 ha (`MAX_HA`) before any request. The API has no cap yet (plan task 5).
+- **Flood map** (`POST /flood-map`): under "Has it flooded?" a strip shows the flood dates on the period line; its "Watch it on the map" asks `/flood-map` only then (a report costs 1 of the 10 requests a minute unless the user wants the map). On the map: the date large in the top-left corner (the year rolls digit by digit), a timeline along the bottom edge with a tick per date, previous / next and Play (a date every 1.8 s, stopping on the newest). The water is SVG over the map (`report/Water.ts`), not a map layer: blue with slow light ripples and a pale shoreline; a new date spreads out from its middle while the last drains (GSAP). It follows the map through one transform; the ripples move at 20 fps only while the map is open, ~2 % of the main thread in headless Chrome (10 % when the pattern itself moved). Reduced motion: still water, dates switch at once. Not seen is hatched grey and lake or river pale blue, as map layers. The farmland note per date uses the wording above, with "high" = half or more cropland (no cut-off was agreed: the lead to confirm). Not in mock mode, and not in the PDF photo.
 
 ## Better plots nearby (`POST /similar`)
 **Added 5 Dec 2026, a contract addition:** `/evidence` doesn't change. **Reworked 6 Dec 2026** (Sara, before any merge): the list is "better plots around here", not "similar plots anywhere".
@@ -169,10 +188,21 @@ Rules:
 - the `candidates/` folder in the server's data folder (`CANDIDATES_DIR`)
 - a `/similar` rewrite in the website's `vercel.json`
 
+## The flood map (`POST /flood-map`)
+**Added 7 Dec 2026 (Sover), a contract addition:** `/evidence` doesn't change. After the feature freeze of 6 Dec: the lead decides whether it ships.
+- **What it does:** shows **where on the plot** water was seen, one flood date at a time, so the website can step through the floods in time order with previous / next buttons.
+- **Request:** the same `Polygon` as `/evidence`.
+- **Response** (`FloodMap` in `api/main.py`): `floods`, a GeoJSON FeatureCollection with one MultiPolygon per flood date, oldest first, each with `index`, `date`, `wet_fraction` and `cropland_share`; `not_seen` (unknown, never dry) and `permanent_water` as MultiPolygons; `status` and the period, as in `/evidence`. GeoJSON so MapLibre draws it as it comes.
+- **One set of rules:** `flood()` and `flood_map()` both use `flood_pixels()`, so the map's dates, order and cropland shares are exactly the report's (`api/test_plots.py` checks it on the 29 sample plots).
+- **Not a map overlay:** it is vector, per plot, from full-resolution pixels; no TiTiler, no tiles, and `flood_gfm.tif` needs no overviews for it.
+- **Cost:** 0.1–0.9 s and 0.3–55 kB on the sample plots. It shares `/evidence`'s rate limit in the Caddyfile.
+- **Limits:** the shapes are whole 10 m pixels (GFM's own resolution is 20 m), so they're good to about 20 m and can reach a few metres past the plot's edge.
+- **For the website:** what to build, and how, is in [evidence-request.md](evidence-request.md#the-flood-map-where-on-the-plot-date-by-date-post-flood-map). It needs a `/flood-map` rewrite in `vercel.json` and in the Vite dev proxy.
+
 ## Data and updates
-- `data/raw/` and `data/processed/` are gitignored. The COGs the API reads (`hand.tif`, `flood_gfm.tif`, `ground.tif`, `worldcover.tif`) are shared on the **team Drive**: copy them into `data/processed/`. The API answers 503 while one is missing, so this is the first step after cloning (README, *Run it*). It matters most for `ground.tif`: EGMS needs a login and can't be scripted. `worldcover.tif` (public data, a few seconds to build, ~2 MB) is rebuilt with `pipeline/worldcover.py` whenever the flood grid changes. The `candidates/` folder (for `/similar`, one file a square size) is on the Drive too; rebuild it with `pipeline/candidates.py` whenever any of the four COGs or a rule in `api/main.py` changes. `/similar` answers 503 without it.
-- `data/sample/` is committed (small files only): the 29 test plots. `api/test_main.py` builds its own tiny rasters, so `uv run pytest` passes on a clean clone; `api/test_plots.py` is skipped until the four COGs are in place.
-- The deployed server reads COGs from a Docker volume: `docker-compose.yml` mounts a folder holding the four COGs read-only into the API container (`DATA_DIR`, and `FLOOD_FILE` for the flood file's name, in `.env`). They are never in the image or in git, so a new `flood_gfm.tif` is a file swap and a restart, not a rebuild (README, *Deploy*).
+- `data/raw/` and `data/processed/` are gitignored. The files the API reads (the COGs `hand.tif`, `flood_gfm.tif`, `ground.tif`, `worldcover.tif`, and since 5 Dec 2026 `location.json`) are shared on the **team Drive**: copy them into `data/processed/`. The API answers 503 while one is missing, so this is the first step after cloning (README, *Run it*). It matters most for `ground.tif`: EGMS needs a login and can't be scripted. `worldcover.tif` (public data, a few seconds to build, ~2 MB) is rebuilt with `pipeline/worldcover.py` whenever the flood grid changes. `location.json` needs no account: `uv run python pipeline/location.py` downloads OpenStreetMap once and builds it. The `candidates/` folder (for `/similar`, one file a square size) is on the Drive too; rebuild it with `pipeline/candidates.py` whenever any of the four COGs or a rule in `api/main.py` changes. `/similar` answers 503 without it.
+- `data/sample/` is committed (small files only): the 29 test plots. `api/test_main.py` builds its own tiny rasters, so `uv run pytest` passes on a clean clone; `api/test_plots.py` is skipped until the four COGs and `location.json` are in place.
+- The deployed server reads COGs from a Docker volume: `docker-compose.yml` mounts a folder holding the four COGs and `location.json` read-only into the API container (`DATA_DIR`, and `FLOOD_FILE` for the flood file's name, in `.env`). They are never in the image or in git, so a new `flood_gfm.tif` is a file swap and a restart, not a rebuild (README, *Deploy*). **`location.json` must be in that folder before the API with this change is deployed**, or `/evidence` answers 503 for every plot.
 - **For the demo the data is frozen**, so validation and pitch numbers stay fixed. The pipeline stays one re-runnable command with a date range.
 - **In a real product:** a separate scheduled job, not the web app, processes new passes into a new versioned COG.
 
@@ -198,9 +228,9 @@ Rules:
 ```
 LandHorizon/
 ├── api/                         backend: FastAPI
-│   ├── main.py                  evidence contract (Pydantic) + POST /evidence and POST /similar; TiTiler mounts here later
+│   ├── main.py                  evidence contract (Pydantic) + POST /evidence, POST /similar and POST /flood-map; TiTiler mounts here later
 │   ├── test_main.py             tests
-│   └── test_plots.py            the 29 test plots against the real layers (skipped without all four); prints the data-test table
+│   └── test_plots.py            the 29 test plots against the real layers (skipped without all four COGs and location.json); prints the data-test table
 ├── pipeline/                    batch jobs, run ahead of time, never while a user waits
 │   ├── flood_gfm.py             flood history from Copernicus GFM → data/processed/flood_gfm.tif
 │   ├── flood_common.py          shared by the flood scripts: AOI and grid, water masks, EMS references, scoring
@@ -214,13 +244,15 @@ LandHorizon/
 │   ├── ground.py                EGMS Ortho U CSVs → data/processed/ground.tif
 │   ├── worldcover.py            ESA WorldCover 2021 cut to the flood grid → data/processed/worldcover.tif
 │   ├── candidates.py            the area in squares of every size (1–100 ha) with their evidence, for /similar → data/processed/candidates/
-│   └── test_worldcover.py       tests for the WorldCover cut
+│   ├── test_worldcover.py       tests for the WorldCover cut
+│   ├── location.py              OpenStreetMap around the AOI (+50 km) → data/processed/location.json
+│   └── test_location.py         tests for the OSM build (offline, a fake Overpass answer)
 ├── web/                         frontend decisions; the code is in EchipaTeams/demo-repository (React + TypeScript + Vite + Tailwind + MapLibre)
 │   └── README.md                frontend decisions, generated types and mock, how the website talks to the API
 ├── data/                        gitignored, except sample/
 │   ├── raw/                     manual downloads (EGMS)
 │   │   └── reference/           flood outlines for validation (EMSR758, EMSR293, PAZ)
-│   ├── processed/               COGs the API reads (hand.tif, flood_gfm.tif, ground.tif, worldcover.tif) and candidates/, copied from the team Drive
+│   ├── processed/               COGs the API reads (hand.tif, flood_gfm.tif, ground.tif, worldcover.tif) location.json and candidates/, copied from the team Drive
 │   └── sample/                  small files, committed: plots.geojson (the 29 test plots); small COGs (planned)
 ├── docs/
 │   ├── architecture.md          this file
@@ -325,9 +357,17 @@ Engineering only. Dates come from the team plan.
   - **Flood** is flagged when `flood_dates` isn't empty. `cropland_share` is a caveat and never decides.
   - **Terrain** is flagged when the median HAND is 10 m or less (`LOW_HAND_M`), the HAND mask limit of the Earth Engine flood runs (`docs/flood-validation.md`; those used MERIT Hydro 90 m, the API uses GLO-30 HAND, so the limit is carried over, not re-tested). Kept by the team on 1 Dec 2026, knowing it flags 16 of the 20 test plots and about 74 % of the AOI: the floodplain really is low, so the flag is true but doesn't separate plots there. Another limit would have been chosen from our own test data. A flagged terrain reason gives only the plot's height ("the plot lies only 1.7 m above the nearest drainage"), no area-wide figure.
   - **Both:** any `unknown` core layer gives `incomplete`, for that layer and for both, even when the other layer is flagged (that layer still shows its own flag). Else flagged if either is, else `not_flagged`.
+- **Location card: distances and verdicts (5 Dec 2026; the lead accepted the starting values and the choices below on 5 Dec).** Shape and rules: *The evidence contract → Location fields*. `pipeline/location.py`, `Nearest`/`Location` and the constants in `api/main.py`.
+  - **Thresholds** (km): residential flagged at town over 25, main road over 3, food over 5; industrial flagged at settlement under 0.5, main road over 5, town over 30. Starting values, not tested against our own plots, so they stay named constants the lead can change. "Town" is 10,000 inhabitants (`TOWN_MIN_POP`), as the OSM `population` tag says; a city or town with no tag counts as a settlement, never with an invented population.
+  - **Search radius and buffer: 50 km** (the lead, 5 Dec, replacing the first 30 km): the pipeline downloads the AOI + 50 km, and a plot is searched out to 50 km, so the AOI edge never cuts a search short. Why 50: every plot in the AOI is under 39 km from a Romanian town of 10,000+, so a town is always found and the real distance is reported and judged, instead of a 30 km cut-off turning far plots into `incomplete`. Nothing mapped within 50 km is still `null` and `incomplete`.
+  - **Only Romanian towns count as "town"** (the lead, 5 Dec): the buffer reaches Ukraine and Moldova, and Reni, Izmail or Cahul are across the Danube or the Prut, not places a buyer in Galați County can use. The Overpass query also lists the ids of the cities and towns inside the Romania boundary, and `location.py` keeps only those as `town`. Villages across the border stay `settlement`: homes are homes.
+  - **A settlement is one OSM point.** "Industrial: too close to homes" is therefore measured to the village or town centre, and a plot inside a large village can read 1 or 2 km away. The label says "village or town centre". Residential areas as polygons would fix it, and are not built.
+  - **No population within a radius** (left for later): OSM `population` tags are missing on many villages, so a sum would be a lower bound and would have to stay `unknown`. "Crowded" is judged from the distance to the nearest settlement. To add with the INS 2021 census once its terms are checked.
+  - **Data:** one Overpass query, ODbL, so the site must credit "© OpenStreetMap contributors" (task 7 of the website team). `location.json` is GeoJSON rather than GeoPackage (stdlib `json`, no extra reader); the API adds one dependency, `shapely`, for plot-to-line distances. An Overpass answer with a `remark` (timeout, memory) isn't saved, so a failed download can't become "none mapped".
+  - **Not decided:** road distance or travel time instead of straight line (needs a routing engine and its data); railway, station and power line decide nothing yet.
 
 ## Skipped until needed
-PostGIS, accounts, payments, cadastral ID lookup, more regions, ML. ML is a stretch goal only if everything else is finished.
+PostGIS, accounts, payments, cadastral ID lookup, more regions, road distance (routing), residential areas as polygons, INS census population, ML. ML is a stretch goal only if everything else is finished.
 
 **Cut first if time runs short:**
 1. map overlays of the layers

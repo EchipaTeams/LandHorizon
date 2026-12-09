@@ -28,6 +28,14 @@ Frontend UI/UX for LandHorizon: draw or select a land plot on a map, inspect sat
 - **The `unknown` rule:** Any layer with `status: "unknown"` (or `null` metrics such as `flooded_fraction: null`, `hand_m: null`, `velocity_mm_yr: null`) is explicitly badged and explained as **Unknown** (together with `observed_fraction` and `terrain.hand_m`), **never** displayed as "Low risk" or `0%`.
 - **Single source of truth:** The UI consumes `POST /evidence` directly without redefining or altering the backend contract shape. The types and the mock JSON are generated from the backend, never written by hand.
 
+## To build: the flood map, date by date (`POST /flood-map`)
+
+**Asked for on 7 Dec 2026 (Sover); built on the report the same day (mibu): `src/report/Floods.tsx` (strip + player), `src/report/Water.ts` (the water), hatching and lakes in `PlotMap.tsx`.** When the user selects or draws a plot, the report map shows **where on the plot** water was seen, **one flood date at a time**, with **previous / next buttons** that jump from one flood date to the next in time order (oldest first), skipping the days without a flood.
+
+- **The full spec, for whoever builds it (agents included):** [docs/evidence-request.md, "The flood map"](../docs/evidence-request.md#the-flood-map-where-on-the-plot-date-by-date-post-flood-map). It covers the request, the answer, the step-by-step behaviour, the wording, what to show when nothing is known, and an example.
+- **In short:** `POST /flood-map` with the same geometry as `/evidence` returns `floods`, a GeoJSON FeatureCollection with one feature per flood date (`properties.index`, 0 = oldest, is what the buttons step through), plus `not_seen` and `permanent_water` shapes. Those two must always be drawn: blank must never read as dry.
+- **Setup:** regenerate `src/api/schema.d.ts` (the `FloodMap` type is new), and add `/flood-map` to `server.proxy` in `vite.config.ts` and to the rewrites in `vercel.json`, next to `/evidence`.
+
 ## Generated files
 
 The website generates two files from this repo instead of keeping hand-written copies. Don't edit them by hand. Regenerate them whenever `api/main.py` changes.

@@ -3,6 +3,11 @@
 /evidence returns, for the plot: real terrain (HAND), real flood history (Copernicus GFM) with the cropland
 share of each flood date's wet pixels (ESA WorldCover), real ground motion (EGMS) and the plot's real size.
 overall judges flood and terrain (flagged, not_flagged or incomplete, with reasons); ground stays out of it.
+location gives the straight-line distance to the nearest town, road, railway, station, power line and food shop
+(OpenStreetMap), with a residential and an industrial verdict; it stays out of overall too.
+
+/flood-map returns where on the plot the floods were: one GeoJSON shape per flood date, oldest first (the same dates as
+/evidence's flood_dates), and the parts of the plot that were never measured. For a map, stepped through date by date.
 
 /similar returns better plots nearby: squares of the area (pre-scanned by pipeline/candidates.py), a little larger
 than the plot and within SIMILAR_MAX_KM of it, with better evidence: the same land cover, flood measured with no flood
@@ -14,14 +19,17 @@ import json
 import os
 from datetime import date, timedelta
 from functools import cache, lru_cache
+from types import SimpleNamespace
 from pathlib import Path
 from typing import Annotated, Literal
 
 import numpy as np
 import rasterio
 from fastapi import FastAPI, HTTPException
+from shapely import STRtree
+from shapely.geometry import shape
 from pydantic import BaseModel, Field
-from rasterio.features import bounds
+from rasterio.features import bounds, shapes
 from rasterio.mask import raster_geometry_mask
 from rasterio.warp import transform_geom
 
@@ -36,6 +44,7 @@ SIMILAR_N = 5  # squares /similar returns (lead to confirm)
 SIMILAR_MAX_KM = 10  # "better plots around here": none further than this from the plot (Sara, 6 Dec 2026)
 # The square sizes pre-scanned, in hectares. A plot gets the smallest one larger than itself: 3 ha -> 4 ha, 7.2 -> 8.
 SIMILAR_SIZES_HA = (*range(1, 21), 30, 40, 50, 60, 70, 80, 90, 100)
+LOCATION_PATH = Path(os.environ.get("LOCATION_PATH", PROCESSED / "location.json"))  # from pipeline/location.py
 CROPLAND = 40  # ESA WorldCover class code for cropland
 # ESA WorldCover 2021 class codes (0 = no data), for the land cover /similar matches on.
 LAND_COVER = {10: "tree cover", 20: "shrubland", 30: "grassland", 40: "cropland", 50: "built-up", 60: "bare or sparse",
@@ -57,6 +66,22 @@ GROUND_MIN_SHARE = 0.5
 # limit as the HAND mask in our Earth Engine flood runs (docs/flood-validation.md; MERIT Hydro 90 m there, GLO-30 here);
 # set by the lead on 28 Nov 2026 (L7), kept by the team on 1 Dec 2026.
 LOW_HAND_M = 10.0
+# How far from the plot the nearest feature is searched. Equals the buffer pipeline/location.py downloads around the
+# AOI, so the AOI edge never cuts a search short: "none within" then means none mapped, never "not downloaded".
+# 50 km (lead, 5 Dec 2026: report the real distance and judge it): every plot in the AOI is under 39 km from a Romanian
+# town of 10,000+, so a town is always found and every threshold below can fire.
+SEARCH_KM = 50.0
+# Location thresholds in km, accepted by the lead on 5 Dec 2026 (starting values; the lead can change them).
+TOWN_MIN_POP = 10_000  # as in pipeline/location.py
+RESIDENTIAL_TOWN_MAX_KM = 25
+RESIDENTIAL_ROAD_MAX_KM = 3
+RESIDENTIAL_FOOD_MAX_KM = 5
+INDUSTRIAL_SETTLEMENT_MIN_KM = 0.5
+INDUSTRIAL_ROAD_MAX_KM = 5
+INDUSTRIAL_TOWN_MAX_KM = 30
+# A limit at or past SEARCH_KM could never be broken: beyond it a distance is None (incomplete), never "over".
+assert max(RESIDENTIAL_TOWN_MAX_KM, RESIDENTIAL_ROAD_MAX_KM, RESIDENTIAL_FOOD_MAX_KM, INDUSTRIAL_ROAD_MAX_KM,
+           INDUSTRIAL_TOWN_MAX_KM) < SEARCH_KM
 
 Status = Literal["measured", "unknown"]
 Flag = Literal["flagged", "not_flagged", "incomplete"]  # incomplete: a core layer is unknown, never a low risk
@@ -111,16 +136,35 @@ class Overall(BaseModel):
     terrain: Verdict
 
 
+KINDS = ("town", "settlement", "main_road", "railway", "station", "power_line", "food")
+
+
+class Nearest(BaseModel):
+    kind: Literal["town", "settlement", "main_road", "railway", "station", "power_line", "food"]
+    name: str | None          # OSM name; None when the feature has none
+    distance_km: float | None  # straight line in EPSG:3035; None = none mapped within search_km, not a measured absence
+
+
+class Location(BaseModel):
+    search_km: float
+    osm_date: str | None      # date of the OpenStreetMap download
+    nearest: list[Nearest]    # always all seven kinds, in the order of KINDS
+    residential: Verdict
+    industrial: Verdict
+
+
 class Evidence(BaseModel):
     plot: Plot
     flood: Flood
     ground: Ground
     terrain: Terrain
     overall: Overall
+    location: Location
 
 
 def read_plot(path: Path, polygon: Polygon, missing_hint: str, all_touched: bool = True):
-    """The raster's pixels under the plot as a masked array (bands, rows, cols), its band descriptions and tags.
+    """The raster's pixels under the plot as a masked array (bands, rows, cols), its band descriptions and tags, and
+    where those pixels are: (CRS, transform of the window read).
 
     all_touched=True: a small plot still gets every pixel it touches (right for the 10-30 m layers).
     all_touched=False: a pixel counts only if its centre is inside the plot (the rule for the 100 m EGMS cells).
@@ -141,7 +185,8 @@ def read_plot(path: Path, polygon: Polygon, missing_hint: str, all_touched: bool
         # pixels inside the plot stay unmasked (NaN), so a layer can tell how much of the plot has data.
         outside, _, window = raster_geometry_mask(src, [geom], crop=True, all_touched=all_touched)
         data = src.read(window=window)
-        return np.ma.masked_array(data, np.broadcast_to(outside, data.shape).copy()), src.descriptions, src.tags()
+        return (np.ma.masked_array(data, np.broadcast_to(outside, data.shape).copy()), src.descriptions, src.tags(),
+                (src.crs, src.window_transform(window)))
 
 
 def land_cover(polygon: Polygon) -> np.ndarray:
@@ -155,7 +200,7 @@ def land_cover(polygon: Polygon) -> np.ndarray:
     if not same_grid:  # worldcover.tif must be pixel for pixel on the grid of flood_gfm.tif
         raise HTTPException(503, f"{WORLDCOVER_PATH.name} is not on the grid of {FLOOD_PATH.name}; rebuild it with "
                                  f"pipeline/worldcover.py")
-    cover, _, _ = read_plot(WORLDCOVER_PATH, polygon, "run pipeline/worldcover.py")
+    cover, *_ = read_plot(WORLDCOVER_PATH, polygon, "run pipeline/worldcover.py")
     return cover[0].filled(0)
 
 
@@ -178,9 +223,12 @@ def seen_pixels(n_flooded: np.ndarray, n_passes: np.ndarray, cover: np.ndarray) 
     return (n_passes > 0) & ~((cover == PERMANENT_WATER) & (n_flooded == 0))
 
 
-def flood(polygon: Polygon) -> Flood:
-    """Flood history under the plot from GFM. Barely or never observed -> unknown, never "not flooded"."""
-    data, names, tags = read_plot(FLOOD_PATH, polygon, "run pipeline/flood_gfm.py")
+def flood_pixels(polygon: Polygon) -> SimpleNamespace:
+    """What flood() and flood_map() read under the plot, by one set of rules, so the map shows the report's dates.
+
+    wet maps each flood date, oldest first, to the plot's observed pixels seen wet that day by any pass of the day;
+    it is empty when the plot is unknown (observed under MIN_OBSERVED_FRACTION)."""
+    data, names, tags, grid = read_plot(FLOOD_PATH, polygon, "run pipeline/flood_gfm.py")
     # flood_gfm.py writes the build period with an exclusive end (2025-01-01); report it inclusive.
     period = dict(period_start=date.fromisoformat(tags["period_start"]),
                   period_end=date.fromisoformat(tags["period_end"]) - timedelta(days=1))
@@ -192,27 +240,35 @@ def flood(polygon: Polygon) -> Flood:
     seen = inside & seen_pixels(n_flooded.filled(0), n_passes.filled(0), cover)
     # Rounded before the MIN_OBSERVED_FRACTION test, so the reported share and the status always agree.
     observed = round(float(seen.sum() / max(inside.sum(), 1)), 3)
+    wet = {}
+    if observed >= MIN_OBSERVED_FRACTION:
+        passes = [(date.fromisoformat(name[:10]), band.filled(0)) for name, band in zip(names[2:], data[2:])]
+        dates = sorted({day for day, band in passes if band[seen].mean() >= FLOOD_DATE_MIN_SHARE})
+        # A date's pixels are those seen wet that day by any pass. The cropland check behind the field compared
+        # single events; pooling every date would drift, as the false alarm recurs each spring, towards "how much
+        # of the plot is farmland".
+        wet = {d: seen & np.any([band > 0 for day, band in passes if day == d], axis=0) for d in dates}
+    return SimpleNamespace(period=period, n_flooded=n_flooded, n_passes=n_passes, inside=inside, cover=cover,
+                           water=water, seen=seen, observed=observed, wet=wet, grid=grid)
+
+
+def flood(polygon: Polygon) -> Flood:
+    """Flood history under the plot from GFM. Barely or never observed -> unknown, never "not flooded"."""
+    p = flood_pixels(polygon)
     # How much data sits behind the answer is reported either way, so "unknown" can say why.
-    behind = dict(observed_fraction=observed, water_fraction=round(float(water.sum() / max(inside.sum(), 1)), 3),
-                  n_passes=int(np.median(n_passes.filled(0)[seen])) if seen.any() else 0,
-                  algorithm_version="gfm-ensemble", **period)
-    if observed < MIN_OBSERVED_FRACTION:  # GFM excluded (most of) the plot: high ground, city, forest, radar shadow
+    behind = dict(observed_fraction=p.observed, water_fraction=round(float(p.water.sum() / max(p.inside.sum(), 1)), 3),
+                  n_passes=int(np.median(p.n_passes.filled(0)[p.seen])) if p.seen.any() else 0,
+                  algorithm_version="gfm-ensemble", **p.period)
+    if p.observed < MIN_OBSERVED_FRACTION:  # GFM excluded (most of) the plot: high ground, city, forest, radar shadow
         return Flood(status="unknown", flood_dates=[], flooded_fraction=None, cropland_share=[], **behind)
-    passes = [(date.fromisoformat(name[:10]), band.filled(0)) for name, band in zip(names[2:], data[2:])]
-    dates = sorted({day for day, band in passes if band[seen].mean() >= FLOOD_DATE_MIN_SHARE})
-    # One share per flood date, from the pixels seen wet that day by any pass. The check behind the field compared
-    # single events; pooling every date would drift, as the false alarm recurs each spring, towards "how much of
-    # the plot is farmland".
-    cropland = [cropland_share(cover, seen & np.any([band > 0 for day, band in passes if day == d], axis=0))
-                for d in dates]
-    return Flood(status="measured", flood_dates=dates,
-                 flooded_fraction=round(float((n_flooded.filled(0)[seen] > 0).mean()), 3),
-                 cropland_share=cropland, **behind)
+    return Flood(status="measured", flood_dates=list(p.wet),
+                 flooded_fraction=round(float((p.n_flooded.filled(0)[p.seen] > 0).mean()), 3),
+                 cropland_share=[cropland_share(p.cover, w) for w in p.wet.values()], **behind)
 
 
 def terrain(polygon: Polygon) -> Terrain:
     """Median HAND under the plot. Less than TERRAIN_MIN_SHARE of the plot with data -> unknown, never a guess."""
-    data, _, _ = read_plot(HAND_PATH, polygon, "run pipeline/hand.py")
+    data, *_ = read_plot(HAND_PATH, polygon, "run pipeline/hand.py")
     return terrain_of(data.compressed())  # the plot's pixels
 
 
@@ -231,7 +287,7 @@ def ground(polygon: Polygon) -> Ground:
     give a 0.5 ha plot the motion of a building next to it. Less than GROUND_MIN_SHARE of those cells with data
     (or no cell at all) -> unknown, never 0.
     """
-    data, _, tags = read_plot(GROUND_PATH, polygon, "run pipeline/ground.py", all_touched=False)
+    data, _, tags, _ = read_plot(GROUND_PATH, polygon, "run pipeline/ground.py", all_touched=False)
     # The cells whose centre is inside the plot; NaN where EGMS has no cell. RELEASE is written by ground.py from
     # the EGMS file names, e.g. "2020-2025".
     return ground_of(data.compressed(), tags["RELEASE"])
@@ -270,6 +326,42 @@ def area_ha(polygon: Polygon) -> float:
     """Area in ETRS89-LAEA (EPSG:3035), an equal-area projection, as pipeline/ground.py does. Holes are subtracted."""
     outer, *holes = transform_geom("EPSG:4326", "EPSG:3035", polygon.model_dump())["coordinates"]
     return round((ring_area(outer) - sum(ring_area(h) for h in holes)) / 10_000, 2)
+
+
+@lru_cache(maxsize=2)
+def load_location(path: Path, mtime: float):
+    """(osm_date, {kind: (STRtree, names)}) of location.json; cached by path and mtime, so an edited file is re-read."""
+    try:  # a truncated or foreign file is a broken server (503), like a missing one
+        data = json.loads(path.read_text(encoding="utf-8"))
+        buffer_km, crs, osm_date = data["buffer_km"], data["crs"], data["osm_date"]
+        by_kind = {k: [] for k in KINDS}
+        for f in data["features"]:
+            by_kind[f["properties"]["kind"]].append((shape(f["geometry"]), f["properties"]["name"]))
+    except (ValueError, KeyError, TypeError) as e:
+        raise HTTPException(503, f"{path.name} is unreadable ({e!r}); rebuild it with pipeline/location.py")
+    if buffer_km < SEARCH_KM or crs != "EPSG:3035":  # else "none mapped" could be an AOI edge
+        raise HTTPException(503, f"{path.name} was built with a {buffer_km} km buffer in {crs}, "
+                                 f"not {SEARCH_KM:g} km in EPSG:3035; rebuild it with pipeline/location.py")
+    return osm_date, {k: (STRtree([g for g, _ in items]), [n for _, n in items])
+                              for k, items in by_kind.items() if items}
+
+
+def location(polygon: Polygon) -> Location:
+    """Distance from the plot to the nearest feature of each kind. None when nothing is mapped within SEARCH_KM."""
+    if not LOCATION_PATH.exists():
+        raise HTTPException(503, f"Layer missing at {LOCATION_PATH}; run pipeline/location.py")
+    osm_date, trees = load_location(LOCATION_PATH, LOCATION_PATH.stat().st_mtime)
+    plot_m = shape(transform_geom("EPSG:4326", "EPSG:3035", polygon.model_dump()))
+    nearest = []
+    for kind in KINDS:
+        found = None
+        if kind in trees:
+            tree, names = trees[kind]
+            i, d = tree.query_nearest(plot_m, max_distance=SEARCH_KM * 1000, return_distance=True, all_matches=False)
+            found = (names[i[0]], round(float(d[0]) / 1000, 1)) if len(i) else None  # touching or inside: 0.0
+        nearest.append(Nearest(kind=kind, name=found[0] if found else None, distance_km=found[1] if found else None))
+    return Location(search_km=SEARCH_KM, osm_date=osm_date, nearest=nearest,
+                    residential=judge_residential(nearest), industrial=judge_industrial(nearest))
 
 
 def day(d: date) -> str:
@@ -317,16 +409,62 @@ def judge(f: Flood, t: Terrain) -> Overall:
     return Overall(status=status, reasons=reasons, flood=verdicts[0], terrain=verdicts[1])
 
 
+# "centre": OSM maps a settlement as one point, so a plot inside a town can still be 1-2 km from its "nearest" one.
+LABELS = {"town": f"town of {TOWN_MIN_POP:,}+", "settlement": "village or town centre", "main_road": "main road",
+          "food": "food shop or market"}
+
+
+def judge_distances(nearest: list[Nearest], rules) -> Verdict:
+    """rules: (kind, limit_km, "max" | "min"). A missing distance makes it incomplete, even next to a broken rule."""
+    got = {n.kind: n for n in nearest}
+    missing = [LABELS[k] for k, _, _ in rules if got.get(k) is None or got[k].distance_km is None]
+    if missing:
+        return Verdict(status="incomplete", reasons=[
+            f"no {label} mapped within {SEARCH_KM:g} km (OpenStreetMap can be incomplete)" for label in missing])
+    flagged, fine = [], []
+    for kind, limit, side in rules:
+        n = got[kind]
+        broken = n.distance_km > limit if side == "max" else n.distance_km < limit
+        what = f"the nearest {LABELS[kind]}{f' ({n.name})' if n.name else ''}"
+        if n.distance_km == 0:
+            what += " touches or crosses the plot"
+        else:
+            what += f" is {n.distance_km} km away"
+        if broken:
+            flagged.append(f"{what}, {'over' if side == 'max' else 'under'} {limit:g} km")
+        else:
+            fine.append(what if n.distance_km == 0 else f"{what}, {'within' if side == 'max' else 'at least'} {limit:g} km")
+    return Verdict(status="flagged", reasons=flagged) if flagged else Verdict(status="not_flagged", reasons=fine)
+
+
+def judge_residential(nearest: list[Nearest]) -> Verdict:
+    """Flagged when the nearest town, main road or food shop is farther than its limit."""
+    return judge_distances(nearest, [("town", RESIDENTIAL_TOWN_MAX_KM, "max"), ("main_road", RESIDENTIAL_ROAD_MAX_KM, "max"),
+                                     ("food", RESIDENTIAL_FOOD_MAX_KM, "max")])
+
+
+def judge_industrial(nearest: list[Nearest]) -> Verdict:
+    """Flagged when homes are too close, or the nearest main road or town is too far."""
+    return judge_distances(nearest, [("settlement", INDUSTRIAL_SETTLEMENT_MIN_KM, "min"),
+                                     ("main_road", INDUSTRIAL_ROAD_MAX_KM, "max"), ("town", INDUSTRIAL_TOWN_MAX_KM, "max")])
+
+
 _flood = Flood(status="measured", observed_fraction=1.0, water_fraction=0.0, flood_dates=[date(2024, 9, 15)], n_passes=212,
                flooded_fraction=0.42, cropland_share=[0.6], algorithm_version="0.1",
                period_start=date(2024, 1, 1), period_end=date(2024, 12, 31))
 _terrain = Terrain(status="measured", hand_m=1.7)
+_nearest = [Nearest(kind=k, name=n, distance_km=d) for k, n, d in (
+    # food 6.2 km: residential flagged, industrial not, so the website's mock shows both kinds of verdict
+    ("town", "Galați", 12.4), ("settlement", "Vlădești", 1.8), ("main_road", None, 2.1), ("railway", None, 6.3),
+    ("station", "Tecuci", 14.0), ("power_line", None, 0.9), ("food", "Profi", 6.2))]
 MOCK = Evidence(
     plot=Plot(area_ha=0.8, n_pixels=80),
     flood=_flood,
     ground=Ground(status="unknown", velocity_mm_yr=None, n_cells=0, release="2019-2023"),
     terrain=_terrain,
     overall=judge(_flood, _terrain),  # the same judge as the API, so the exported mock JSON is consistent
+    location=Location(search_km=SEARCH_KM, osm_date="2026-12-01", nearest=_nearest,
+                      residential=judge_residential(_nearest), industrial=judge_industrial(_nearest)),
 )
 
 
@@ -334,7 +472,74 @@ MOCK = Evidence(
 def evidence(polygon: Polygon) -> Evidence:
     # Everything is read under the plot; overall is judged from its flood and terrain.
     layers = {"terrain": terrain(polygon), "flood": flood(polygon), "ground": ground(polygon)}
-    return Evidence(**layers, plot=plot(polygon), overall=judge(layers["flood"], layers["terrain"]))
+    return Evidence(**layers, plot=plot(polygon), overall=judge(layers["flood"], layers["terrain"]),
+                    location=location(polygon))
+
+
+# --- Flood map: where on the plot, date by date -------------------------------------------------------------------
+
+class MultiPolygon(BaseModel):
+    """GeoJSON MultiPolygon, WGS84 lon/lat: a MapLibre geojson source takes it as is."""
+    type: Literal["MultiPolygon"]
+    coordinates: list[list[Ring]]
+
+
+class FloodAreaProperties(BaseModel):
+    index: int                    # place in the list, 0 = oldest: what previous / next step through
+    date: date                    # the same date as /evidence's flood.flood_dates[index]
+    wet_fraction: float           # share of the plot's observed pixels seen wet that day (0 to 1)
+    cropland_share: float | None  # the same value as /evidence's flood.cropland_share[index]; None = no data
+
+
+class FloodArea(BaseModel):
+    """GeoJSON Feature: the plot's observed pixels seen wet on one flood date, each pixel's whole 10 m square."""
+    type: Literal["Feature"]
+    geometry: MultiPolygon
+    properties: FloodAreaProperties
+
+
+class FloodAreas(BaseModel):
+    """GeoJSON FeatureCollection, one feature per flood date, oldest first."""
+    type: Literal["FeatureCollection"]
+    features: list[FloodArea]
+
+
+class FloodMap(BaseModel):
+    status: Status                        # the same as /evidence's flood.status; unknown -> no flood areas
+    period_start: date                    # the flood history's period, as in /evidence
+    period_end: date
+    floods: FloodAreas                    # where water was seen, one feature per flood date, oldest first
+    not_seen: MultiPolygon | None         # pixels of the plot no pass could see: unknown, never dry; None = none
+    permanent_water: MultiPolygon | None  # lake or river never seen flooded: floods aren't measured there; None = none
+
+
+def outline(pixels: np.ndarray, grid) -> MultiPolygon | None:
+    """Pixels (a bool array on the grid read_plot returned) as one lon/lat MultiPolygon; None when there are none."""
+    crs, transform = grid
+    rings = [g["coordinates"] for g, _ in shapes(pixels.astype("uint8"), mask=pixels, transform=transform)]
+    if not rings:
+        return None
+    geom = transform_geom(crs, "EPSG:4326", {"type": "MultiPolygon", "coordinates": rings})
+    return MultiPolygon(type="MultiPolygon", coordinates=[  # 6 decimals: ~0.1 m, against 10 m pixels
+        [[(round(x, 6), round(y, 6)) for x, y in ring] for ring in polygon] for polygon in geom["coordinates"]])
+
+
+@app.post("/flood-map")
+def flood_map(polygon: Polygon) -> FloodMap:
+    """Where on the plot water was seen, date by date, by /evidence's own rules (flood_pixels()).
+
+    Each pixel counts whole: a pixel the plot only touches is drawn in full, so the shapes can reach a few metres past
+    the plot's edge. GFM maps floods at 20 m; flood_gfm.tif stores them on a 10 m grid."""
+    p = flood_pixels(polygon)
+    n_seen = max(int(p.seen.sum()), 1)
+    floods = [FloodArea(type="Feature", geometry=outline(wet, p.grid), properties=FloodAreaProperties(
+                  index=i, date=day, wet_fraction=round(float(wet.sum() / n_seen), 3),
+                  cropland_share=cropland_share(p.cover, wet)))
+              for i, (day, wet) in enumerate(p.wet.items())]
+    unseen = p.inside & ~p.seen
+    return FloodMap(status="measured" if p.observed >= MIN_OBSERVED_FRACTION else "unknown", **p.period,
+                    floods=FloodAreas(type="FeatureCollection", features=floods),
+                    not_seen=outline(unseen & ~p.water, p.grid), permanent_water=outline(unseen & p.water, p.grid))
 
 
 # --- Similar plots ------------------------------------------------------------------------------------------------

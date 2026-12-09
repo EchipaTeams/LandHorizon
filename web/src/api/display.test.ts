@@ -3,7 +3,8 @@
 import { test } from 'node:test'
 // @ts-expect-error TS2307
 import assert from 'node:assert/strict'
-import { flood, floodGrid, isEvidence, meaning, terrain, type Evidence } from './display.ts'
+import { croplandNote, distance, flood, floodAt, floodGrid, isFloodMap, fromRuler, isEvidence, judge, LIMITS, locationShort, locationVerdict, MAX_HA, meaning, nudge, tooLarge, onRuler, terrain, type Evidence, type Nearest } from './display.ts'
+import mock from './mock.json' with { type: 'json' }
 
 const ok = { status: 'not_flagged' as const, reasons: ['the plot lies a median 4 m above the nearest drainage, over 2 m'] }
 const ev = (f: Partial<Evidence['flood']> = {}, hand: number | null = 4, terrainVerdict: Evidence['overall']['terrain'] = ok): Evidence => ({
@@ -15,6 +16,7 @@ const ev = (f: Partial<Evidence['flood']> = {}, hand: number | null = 4, terrain
   ground: { status: 'unknown', velocity_mm_yr: null, n_cells: 0, release: '2019-2023' },
   terrain: { status: hand == null ? 'unknown' : 'measured', hand_m: hand },
   overall: { status: 'not_flagged', reasons: [], flood: ok, terrain: terrainVerdict },
+  location: { search_km: 50, osm_date: null, nearest: [], residential: ok, industrial: ok },
 }) as Evidence
 
 test('flood: no water only when flooded_fraction is 0', () => {
@@ -98,4 +100,116 @@ test('isEvidence: old reports load; a malformed overall or water_fraction is ref
   assert.ok(!isEvidence({ ...good, overall: { ...good.overall, reasons: [1] } }))
   assert.ok(!isEvidence({ ...good, overall: { ...good.overall, terrain: { status: 'flagged' } } }))
   assert.ok(!isEvidence({ ...good, flood: { ...good.flood, water_fraction: 'x' } }))
+})
+
+// The Galați sample plot edge-40, as the API answers it (handoff, 6 Dec 2026): every limit appears in a reason
+const edge40 = {
+  search_km: 50, osm_date: '2026-12-05',
+  nearest: [
+    { kind: 'town', name: 'Galați', distance_km: 6.3 }, { kind: 'settlement', name: 'Costi', distance_km: 1.6 },
+    { kind: 'main_road', name: null, distance_km: 1.4 }, { kind: 'railway', name: '703', distance_km: 2.0 },
+    { kind: 'station', name: 'Filești', distance_km: 4.4 }, { kind: 'power_line', name: null, distance_km: 0.2 },
+    { kind: 'food', name: null, distance_km: 1.0 },
+  ],
+  residential: { status: 'not_flagged', reasons: [
+    'the nearest town of 10,000+ (Galați) is 6.3 km away, within 25 km',
+    'the nearest main road is 1.4 km away, within 3 km',
+    'the nearest food shop or market is 1.0 km away, within 5 km'] },
+  industrial: { status: 'not_flagged', reasons: [
+    'the nearest village or town centre (Costi) is 1.6 km away, at least 0.5 km',
+    'the nearest main road is 1.4 km away, within 5 km',
+    'the nearest town of 10,000+ (Galați) is 6.3 km away, within 30 km'] },
+} as Evidence['location']
+
+test("location: with the standard limits, judge() gives the API's exact verdicts (a changed limit in api/main.py fails here)", () => {
+  for (const loc of [edge40, mock.location as Evidence['location']])
+    for (const t of ['residential', 'industrial'] as const) assert.deepEqual(judge(loc.nearest, LIMITS[t], loc.search_km), loc[t])
+})
+
+test('location: moved limits change the verdict; touching and missing distances read like the API', () => {
+  const food7 = LIMITS.residential.map((r) => (r.kind === 'food' ? { ...r, km: 7 } : r))
+  assert.equal(judge(mock.location.nearest as Nearest[], food7, 50).status, 'not_flagged')
+  const near = edge40.nearest.map((n) => (n.kind === 'settlement' ? { ...n, distance_km: 0 } : n.kind === 'food' ? { ...n, distance_km: null } : n))
+  assert.deepEqual(judge(near, LIMITS.industrial, 50).reasons, ['the nearest village or town centre (Costi) touches or crosses the plot, under 0.5 km'])
+  assert.deepEqual(judge(near, LIMITS.residential, 50), { status: 'incomplete', reasons: ['no food shop or market mapped within 50 km (OpenStreetMap can be incomplete)'] })
+  assert.deepEqual([0, 1, 2.0].map((d) => distance({ kind: 'food', name: null, distance_km: d }, 50)), ['touches the plot', '1.0 km', '2.0 km'])
+  assert.equal(distance({ kind: 'food', name: null, distance_km: null }, 50), 'none mapped within 50 km')
+})
+
+test('location: the ruler is a log scale from 0.1 km to the search radius, and a moved limit lands on a round number', () => {
+  assert.equal(onRuler(0, 50), 0)
+  assert.equal(onRuler(50, 50), 1)
+  assert.ok(Math.abs(onRuler(Math.sqrt(0.1 * 50), 50) - 0.5) < 1e-9)
+  for (const km of [0.5, 3, 5, 25, 30]) assert.equal(fromRuler(onRuler(km, 50), 50), km)
+  assert.deepEqual([nudge(0.5, 1, 50), nudge(0.9, 1, 50), nudge(1, -1, 50), nudge(9.5, 1, 50), nudge(49, 1, 50), nudge(0.1, -1, 50)], [0.6, 1, 0.9, 10, 49, 0.1])
+  assert.equal(fromRuler(1, 50), 49) // a limit at the search radius could never be broken (api/main.py asserts the same)
+})
+
+test('location: saved reports are checked like the rest of the answer', () => {
+  const good = { ...(mock as unknown as Evidence) }
+  assert.ok(isEvidence(good))
+  assert.ok(isEvidence({ ...good, location: undefined })) // reports saved before the location card
+  assert.ok(!isEvidence({ ...good, location: { ...good.location, nearest: [{ kind: 'food', name: null, distance_km: '1' }] } }))
+  assert.ok(!isEvidence({ ...good, location: { ...good.location, nearest: [{ kind: 'toString', name: null, distance_km: 1 }] } }))
+  assert.ok(!isEvidence({ ...good, location: { ...good.location, industrial: { status: 'flagged' } } }))
+})
+
+test('location: the one-line answer for the question list, and the verdict follows moved limits', () => {
+  const loc = mock.location as Evidence['location']
+  assert.equal(locationShort(loc, null, []), 'Pick homes or industry')
+  assert.equal(locationShort(loc, 'residential', LIMITS.residential), 'Food shop or market too far')
+  assert.equal(locationShort(loc, 'industrial', LIMITS.industrial), 'All limits met')
+  const near = LIMITS.industrial.map((r) => (r.kind === 'settlement' ? { ...r, km: 2 } : r))
+  assert.equal(locationShort(loc, 'industrial', near), 'Village or town centre too close')
+  assert.equal(locationVerdict(loc, 'industrial', LIMITS.industrial), loc.industrial) // standard limits: the API's own verdict
+  const nearest = loc.nearest.map((n) => (n.kind === 'food' ? { ...n, distance_km: null } : n))
+  const gap = { ...loc, nearest, residential: judge(nearest, LIMITS.residential, 50) } // as the API would answer it
+  assert.equal(locationShort(gap, 'residential', LIMITS.residential), 'Not all mapped')
+})
+
+test('terrain: the reason comes first, not a definition the card title already gives', () => {
+  assert.match(terrain(ev({}, 1.7, { status: 'flagged', reasons: ['the plot lies only 1.7 m above the nearest drainage'] })).lines[0], /only 1.7 m/)
+})
+
+test('plot size: over 100 ha is refused with the size and the limit in the message', () => {
+  assert.equal(MAX_HA, 100)
+  assert.match(tooLarge(412.3), /^This plot is 412(\.\d+)? ha\. The largest plot we check is 100 ha/)
+})
+
+// ---- Flood map (POST /flood-map): the player under the report map ----
+
+test('flood map: a date sits on the period line by its day, start 0, end 1', () => {
+  assert.equal(floodAt('2015-01-01', '2015-01-01', '2025-01-01'), 0)
+  assert.equal(floodAt('2025-01-01', '2015-01-01', '2025-01-01'), 1)
+  assert.ok(Math.abs(floodAt('2020-01-01', '2015-01-01', '2025-01-01') - 0.5) < 0.001)
+})
+
+test('flood map: the farmland note per date follows architecture.md, and says nothing without land cover', () => {
+  assert.equal(croplandNote(0.98), 'This detection was on farmland, where radar flood detections can include false alarms.')
+  assert.equal(croplandNote(0.1), "This detection was mostly not on farmland, so it doesn't look like the known farmland false alarm.")
+  assert.equal(croplandNote(null), null)
+})
+
+const fm = {
+  status: 'measured',
+  period_start: '2015-01-01',
+  period_end: '2025-04-13',
+  floods: {
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: [[[[27.7, 45.7], [27.71, 45.7], [27.71, 45.71], [27.7, 45.7]]]] }, properties: { index: 0, date: '2024-05-25', wet_fraction: 0.2, cropland_share: 0 } },
+    ],
+  },
+  not_seen: null,
+  permanent_water: null,
+}
+
+test('flood map: an answer is checked before it is drawn', () => {
+  assert.ok(isFloodMap(fm))
+  assert.ok(isFloodMap({ ...fm, status: 'unknown', floods: { type: 'FeatureCollection', features: [] } }))
+  assert.ok(isFloodMap({ ...fm, not_seen: { type: 'MultiPolygon', coordinates: [] } }))
+  assert.ok(!isFloodMap({ ...fm, status: 'dry' }))
+  assert.ok(!isFloodMap({ ...fm, floods: null }))
+  assert.ok(!isFloodMap({ ...fm, floods: { type: 'FeatureCollection', features: [{ ...fm.floods.features[0], properties: { date: '2024-05-25' } }] } }))
+  assert.ok(!isFloodMap(null))
 })

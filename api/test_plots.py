@@ -1,7 +1,7 @@
 """The 29 test plots of milestone 3 (data/sample/plots.geojson) against the real layers.
 
-Skipped unless data/processed/ holds hand.tif, ground.tif, worldcover.tif and a flood_gfm.tif that covers all of 2024
-(pipeline/hand.py, pipeline/ground.py, pipeline/worldcover.py, then pipeline/flood_gfm.py 2015-01-01 2025-05-01,
+Skipped unless data/processed/ holds hand.tif, ground.tif, worldcover.tif, location.json and a flood_gfm.tif that covers all of 2024
+(pipeline/hand.py, pipeline/ground.py, pipeline/worldcover.py, pipeline/location.py, then pipeline/flood_gfm.py 2015-01-01 2025-05-01,
 the 2015 – 13 Apr 2025 history; a 2024-only build works too).
 
   uv run pytest api/test_plots.py
@@ -46,13 +46,13 @@ def flood_tags():
 def layers_ready():
     tags = flood_tags()
     return (main.HAND_PATH.exists() and main.GROUND_PATH.exists() and main.WORLDCOVER_PATH.exists()
-            and tags.get("period_start", "9") <= "2024-01-01" and tags.get("period_end", "0") >= "2025-01-01")
+            and main.LOCATION_PATH.exists() and tags.get("period_start", "9") <= "2024-01-01" and tags.get("period_end", "0") >= "2025-01-01")
 
 
 STARTS_BEFORE_2024 = flood_tags().get("period_start", "9") < "2024-01-01"  # the 2015 - 2025 file, not the 2024 one
 
 
-pytestmark = pytest.mark.skipif(not layers_ready(), reason="needs hand.tif, ground.tif, worldcover.tif and a flood_gfm.tif covering 2024")
+pytestmark = pytest.mark.skipif(not layers_ready(), reason="needs hand.tif, ground.tif, worldcover.tif, location.json and a flood_gfm.tif covering 2024")
 
 
 def evidence(plot):
@@ -117,6 +117,17 @@ def test_unseen_plot_is_unknown(plot):
     assert evidence(plot)["flood"]["status"] == "unknown"
 
 
+@pytest.mark.parametrize("plot", by_name())
+def test_flood_map_matches_the_report(plot):
+    """The map steps through exactly the report's flood dates, oldest first, with the same cropland shares."""
+    flood, m = evidence(plot)["flood"], client.post("/flood-map", json=plot["geometry"]).json()
+    props = [f["properties"] for f in m["floods"]["features"]]
+    assert m["status"] == flood["status"]
+    assert [p["date"] for p in props] == flood["flood_dates"] and [p["index"] for p in props] == list(range(len(props)))
+    assert [p["cropland_share"] for p in props] == flood["cropland_share"]
+    assert flood["status"] == "measured" or m["not_seen"] or m["permanent_water"]  # unknown is drawn, never blank
+
+
 @pytest.mark.xfail(strict=True, reason="known GFM false alarm on tilled fields, 30 Apr / 1 May 2024")
 @pytest.mark.parametrize("plot", by_name("spring_false_alarm"))
 def test_no_flood_date_in_the_spring_no_flood_window(plot):
@@ -163,4 +174,4 @@ def table():
 
 
 if __name__ == "__main__":
-    table() if layers_ready() else print("needs hand.tif, ground.tif, worldcover.tif and a flood_gfm.tif covering 2024; see the docstring")
+    table() if layers_ready() else print("needs hand.tif, ground.tif, worldcover.tif, location.json and a flood_gfm.tif covering 2024; see the docstring")
