@@ -1,6 +1,10 @@
-import { Fragment, useState, type CSSProperties, type ReactNode } from 'react'
-import { CaretDown } from '@phosphor-icons/react'
-import { ANSWERS, day, floodGrid, formatHa, locationShort, locationVerdict, meaning, statusOf, TRACKS, upper, verdict, VERDICT_LABEL, type Answer, type AnswerId, type Evidence, type Location, type Status } from '../api/display'
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { ArrowLeft, ArrowUpRight, CaretDown, MagnifyingGlass } from '@phosphor-icons/react'
+import {
+  ANSWERS, day, floodGrid, formatHa, formatKm, groundNote, heightGain, locationShort, locationVerdict, meaning, noSimilar, SIMILAR_INTRO,
+  SIMILAR_MAX_HA, squareAnswers, statusOf, TRACKS, upper, verdict, VERDICT_LABEL, type Answer, type AnswerId, type Evidence, type Location,
+  type Square, type Status,
+} from '../api/display'
 import { Fold, StatusChip } from './Bits'
 import type { Report } from '../lib/account'
 import { GroundChart, HeightChart } from './Charts'
@@ -14,14 +18,40 @@ export const DISCLAIMER =
   "Informational demo, not professional advice, no guarantee. Not flagged doesn't mean safe. Check with the authorities or an expert before buying or building."
 
 /** A finished check: the buyer's questions answered in one line each, then a card per question with its detail folded */
-export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, onDraw }: { report: Report; saved: boolean; hint: ReactNode; use: Use; floods: Floods; onFloods: () => void; onRun: () => void; onDraw: () => void }) {
+export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, onDraw, similar, browsing }: {
+  report: Report
+  saved: boolean
+  hint: ReactNode
+  use: Use
+  floods: Floods
+  onFloods: () => void
+  onRun: () => void
+  onDraw: () => void
+  /** The "Better plots nearby" section (POST /similar); left out on such a square's own report */
+  similar?: SimilarProps
+  /** This report is one of the better plots: where it came from, and the way back */
+  browsing?: Browsing
+}) {
   const d = report.data
   return (
     <section aria-label="Report">
       {hint}
       <div className="lh-in">
+      {browsing && (
+        <p className="mb-4 flex items-center gap-2.5 rounded-[4px] border border-forest/15 bg-paper/60 px-3 py-2 text-[0.875rem]">
+          {/* The same numbered pin as on the map and in the list */}
+          <span aria-hidden="true" className="tabular grid size-6 shrink-0 place-items-center rounded-full border border-forest-deep bg-forest-deep text-[0.75rem] font-semibold text-on-dark">
+            {browsing.n}
+          </span>
+          <span className="font-medium">Better plot {browsing.n} of {browsing.total}</span>
+          <button type="button" onClick={browsing.onBack} className="ml-auto inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium text-green-mid underline underline-offset-2 hover:text-forest">
+            <ArrowLeft weight="bold" className="size-3.5" aria-hidden="true" />
+            Back to your plot
+          </button>
+        </p>
+      )}
       <p className="text-[0.875rem] text-ink-mute">
-        Your plot · <span className="tabular font-medium text-forest">{formatHa(d.plot.area_ha)}</span>
+        {browsing ? 'This square' : 'Your plot'} · <span className="tabular font-medium text-forest">{formatHa(d.plot.area_ha)}</span>
         {report.place && <> · near {report.place}</>}
         {report.mock && <span className="ml-2 font-semibold text-[#b3261e]">MOCK</span>}
       </p>
@@ -51,9 +81,13 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
         {d.location && <LocationShelf loc={d.location} use={use} />}
       </ul>
       <Meaning d={d} />
-      <div style={at(300)} className="lh-fade mt-6">
-        <button type="button" onClick={onDraw} className={`${outlineBtn} w-full`}>Check another plot</button>
-      </div>
+      {similar && <SimilarPlots report={report} {...similar} />}
+      {/* Not on a better plot's report: there the way on is "Back to your plot" at the top */}
+      {!browsing && (
+        <div style={at(300)} className="lh-fade mt-6">
+          <button type="button" onClick={onDraw} className={`${outlineBtn} w-full`}>Check another plot</button>
+        </div>
+      )}
       <p className="mt-5 text-[0.8125rem] leading-relaxed text-ink-mute">
         {DISCLAIMER} <a href="/privacy" className="underline underline-offset-2 hover:text-forest">Privacy</a>
       </p>
@@ -271,5 +305,115 @@ function Rolling({ text, delay }: { text: string; delay: number }) {
         )}
       </span>
     </>
+  )
+}
+
+export type SimilarState = { at: 'loading' } | { at: 'done'; squares: Square[] } | { at: 'error'; message: string } | null
+export type Browsing = { n: number; total: number; onBack: () => void }
+type SimilarProps = { state: SimilarState; onFind: () => void; onOpen: (square: Square) => void; onHover: (id: string | null) => void }
+
+/** "Better plots nearby": asked for with a button (not on every check), then up to 5 squares, also drawn on the map */
+function SimilarPlots({ report, state, onFind, onOpen, onHover }: SimilarProps & { report: Report }) {
+  const d = report.data
+  const note = 'mt-4 rounded-[4px] border border-forest/15 px-4 py-3 text-[0.9375rem] leading-relaxed text-ink-soft'
+  const heading = useRef<HTMLHeadingElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const phase = state?.at
+  // The answer replaces the button: focus would fall to the page, so it moves to the heading (which also brings the list
+  // into view). Only when focus was still on the button or already lost, never pulled away from somewhere else.
+  useEffect(() => {
+    if (!phase || phase === 'loading') return
+    const active = document.activeElement
+    if (active === document.body || active === button.current || !active?.isConnected) {
+      heading.current?.focus({ preventScroll: true })
+      heading.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    }
+  }, [phase])
+  // Read out by screen readers; errors announce themselves (role="alert")
+  const groundUnknown = state?.at === 'done' ? state.squares.filter((s) => s.ground.status === 'unknown').length : 0
+  const announce =
+    state?.at === 'loading'
+      ? 'Looking for better plots nearby.'
+      : state?.at === 'done'
+        ? state.squares.length
+          ? `Found ${state.squares.length} better ${state.squares.length === 1 ? 'plot' : 'plots'} nearby.`
+          : noSimilar(d)
+        : ''
+  return (
+    <section style={at(330, 14)} className="lh-in mt-8 border-t border-forest/10 pt-6" aria-labelledby="similar-title">
+      <h2 ref={heading} tabIndex={-1} id="similar-title" className="text-[1.75rem] leading-tight tracking-[-0.02em] focus:outline-none">Better plots nearby</h2>
+      <p className="sr-only" aria-live="polite">{announce}</p>
+      <p className="mt-2 text-[0.9375rem] leading-relaxed text-ink-soft">{SIMILAR_INTRO}</p>
+      {report.mock ? (
+        <p className={note}>Better plots nearby are not available in mock mode.</p>
+      ) : d.plot.area_ha >= SIMILAR_MAX_HA ? (
+        <p className={note}>{noSimilar(d)}</p>
+      ) : state === null || state.at === 'loading' ? (
+        // aria-disabled, not disabled: a disabled button drops the keyboard focus
+        <button
+          ref={button}
+          type="button"
+          onClick={() => state === null && onFind()}
+          aria-disabled={state !== null}
+          className={`${outlineBtn} mt-4 w-full aria-disabled:cursor-wait aria-disabled:opacity-70`}
+        >
+          <MagnifyingGlass weight="bold" className={`size-4 ${state ? 'motion-safe:animate-pulse' : ''}`} aria-hidden="true" />
+          {state ? 'Looking for better plots…' : 'Find better plots nearby'}
+        </button>
+      ) : state.at === 'error' ? (
+        <div role="alert" className="mt-4 rounded-[4px] border border-[#b3261e]/30 bg-[#b3261e]/[0.06] px-4 py-3 text-[0.9375rem] text-[#7a1a14]">
+          {state.message}{' '}
+          <button type="button" onClick={onFind} className="cursor-pointer font-medium underline underline-offset-2">Try again</button>
+        </div>
+      ) : state.squares.length === 0 ? (
+        <p className={note}>{noSimilar(d)}</p>
+      ) : (
+        <>
+          <ol className="mt-4 space-y-2">
+            {state.squares.map((s, i) => (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpen(s)}
+                  onMouseEnter={() => onHover(s.id)}
+                  onMouseLeave={() => onHover(null)}
+                  onFocus={() => onHover(s.id)}
+                  onBlur={() => onHover(null)}
+                  className={`${card} group w-full cursor-pointer !p-4 text-left transition-shadow hover:shadow-[0_24px_48px_-24px_rgba(4,20,15,0.6),0_0_0_1px_rgba(4,20,15,0.12)]`}
+                >
+                  <span className="flex items-center gap-3">
+                    {/* The same numbered pin as on the map */}
+                    <span className="tabular grid size-7 shrink-0 place-items-center rounded-full border border-forest-deep bg-paper text-[0.8125rem] font-semibold transition-colors group-hover:bg-forest-deep group-hover:text-on-dark group-focus-visible:bg-forest-deep group-focus-visible:text-on-dark">
+                      <span className="sr-only">Better plot </span>
+                      {i + 1}
+                    </span>
+                    <span className="tabular flex-1 text-[0.9375rem] font-medium">
+                      {[`${formatKm(s.distance)} away`, heightGain(s, d.terrain.hand_m)].filter(Boolean).join(' · ')}
+                    </span>
+                    <ArrowUpRight weight="bold" className="size-4 text-ink-mute transition-transform duration-300 ease-(--ease-out-expo) group-hover:rotate-45" aria-hidden="true" />
+                  </span>
+                  {/* Plain text: a button may only hold phrasing content, so no <dl> here */}
+                  <span className={`mt-3 grid gap-2 text-[0.8125rem] leading-snug ${groundUnknown === state.squares.length ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                    {squareAnswers(s).filter((a) => !(a.short === 'Ground' && groundUnknown === state.squares.length)).map((a) => (
+                      <span key={a.short}>
+                        <span className="block text-ink-mute">{a.short}</span>
+                        <span className={`block font-medium ${a.unknown ? 'text-ink-mute' : ''}`}>{a.value}</span>
+                      </span>
+                    ))}
+                  </span>
+                  <span className="sr-only">Opens its report.</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+          <ul className="mt-3 space-y-1.5 text-[0.8125rem] leading-relaxed text-ink-mute">
+            {/* All squares of one answer share a size: the smallest pre-scanned one larger than the plot */}
+            <li>Each is a square of {formatHa(state.squares[0].area_ha)}, a little larger than your plot.</li>
+            {groundUnknown > 0 && <li>{groundNote(groundUnknown, state.squares.length)}</li>}
+            <li>Opening one checks it like your plot, and Back to your plot brings you back to this list.</li>
+          </ul>
+        </>
+      )}
+    </section>
   )
 }

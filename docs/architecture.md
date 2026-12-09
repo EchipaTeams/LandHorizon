@@ -182,7 +182,16 @@ Rules:
 - A plot with ground unknown (most farmland) only gets squares with ground unknown.
 - A plot with flood or terrain unknown gets no squares: "better" needs both measured, and the rule forbids matching unknown to measured.
 
-**On the website:** comes in a separate PR, after mibu's redesigned report is in `web/` (agreed 6 Dec 2026): a "Better plots nearby" section under the report, the squares on the map.
+**On the website** (`web/src/report/`; Sara, 6 Dec 2026, after a design review; fitted into the question-row report on 9 Dec):
+- **Called "Better plots nearby"** (Sara, 6 Dec 2026). The intro says what better means: within 10 km, a little larger, higher above the stream, no flood seen by radar.
+- **Asked for with a button** under the question rows and "What this means for you" ("Find better plots nearby"), not loaded with every check: only people who want the list wait the ~2 s and use a request.
+- **The list:** up to 5 cards numbered like their pins on the map. Each leads with the distance and how much higher than the plot it is, then Flood and Height; the squares' size is said once under the list. Ground shows on the cards only if some square has it measured; unknown for all of them, it is one line under the list.
+- **The map:** white dashed squares with numbered paper pins. A hovered or open square's pin turns dark green, never lime: lime is only the user's own plot.
+- **Opening a square:** it opens as its own report (one `/evidence` request), headed "Better plot 2 of 5 · Back to your plot", without "Check another plot" (Back is the way on). Back shows the plot's report and list again with no request, and the squares stay on the map meanwhile. The browser's Back button isn't used: the page keeps no history anywhere else either.
+- **Wording:** never "lower risk". The site gives no risk answer, and a square is only higher with no flood date, not safer than a plot that never flooded. Water under 5 % in every pass shows as "Small patches (x %)", not as a flood.
+- **Mock mode** shows a note instead of the button: no invented squares. So does a plot of 100 ha or more.
+- **Left out:** the squares in the PDF, and a phone layout (the whole report page has none yet).
+- **Location isn't part of "better"** (Sara, 9 Dec 2026): within 10 km the location card's limits (a town within 25 km, a main road within 3 or 5 km, …) almost always give a square the plot's own verdict; an opened square's report shows its location answer anyway; and filtering on it would need the homes/industry pick and the user's moved limits in the request, a contract change.
 
 **Not deployed yet.** The Caddyfile already lets `/similar` through, sharing `/evidence`'s rate limits (10 a minute per visitor, 30 for everyone: both cost about the same). Going live needs:
 - the `candidates/` folder in the server's data folder (`CANDIDATES_DIR`)

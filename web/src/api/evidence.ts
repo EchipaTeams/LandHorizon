@@ -1,4 +1,4 @@
-import { errorMessage, isEvidence, isFloodMap, type Evidence, type Polygon } from './display'
+import { errorMessage, isEvidence, isFloodMap, isSquares, type Evidence, type Polygon } from './display'
 import mock from './mock.json'
 
 /** Developer-only switch (VITE_MOCK=1). Never a fallback: when the API fails, the user sees the error. */
@@ -14,6 +14,9 @@ export async function getEvidence(plot: Polygon, signal?: AbortSignal): Promise<
 
 /** Where on the plot water was seen, date by date. Never in mock mode: there is no mock flood map. */
 export const getFloodMap = (plot: Polygon, signal?: AbortSignal) => post('/flood-map', plot, isFloodMap, signal)
+
+/** Better plots nearby (POST /similar). No mock answer: the list says so instead. */
+export const getSimilar = (plot: Polygon) => post('/similar', plot, isSquares)
 
 async function post<T>(path: string, plot: Polygon, valid: (x: unknown) => x is T, signal?: AbortSignal): Promise<Result<T>> {
   let res: Response
