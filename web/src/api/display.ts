@@ -4,6 +4,8 @@ import type { components } from './schema'
 
 export type Evidence = components['schemas']['Evidence']
 export type Polygon = components['schemas']['Polygon']
+/** One of the squares POST /similar returns */
+export type Square = components['schemas']['SimilarSquare']
 
 export type Answer = {
   status: 'measured' | 'unknown'
@@ -133,8 +135,10 @@ export function terrain(e: Evidence): Answer {
 
 const NOT_GEOTECH = 'Not a geotechnical or damage assessment.'
 
-export function ground(e: Evidence): Answer {
-  const g = e.ground
+export const ground = (e: Evidence): Answer => groundOf(e.ground)
+
+/** Ground movement from the ground block alone: a report's or a similar square's (same Ground model) */
+function groundOf(g: Evidence['ground']): Answer {
   const source = `European Ground Motion Service (EGMS), from Sentinel-1 radar, ${g.release}`
   if (g.status === 'unknown' || g.velocity_mm_yr == null) {
     const why =
@@ -422,5 +426,77 @@ export function isFloodMap(x: unknown): x is FloodMap {
     obj(x) && status(x) && date(x.period_start) && date(x.period_end) &&
     obj(x.floods) && Array.isArray(x.floods.features) && x.floods.features.every(isFloodDay) &&
     isMulti(x.not_seen) && isMulti(x.permanent_water)
+  )
+}
+
+// Similar plots (POST /similar): squares like the plot, but with no flood dates and higher ground (docs/architecture.md)
+
+/** The middle of a ring: its corners' average, the closing point left out */
+export function centre(ring: number[][]): [number, number] {
+  const pts = ring.slice(0, -1)
+  return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length]
+}
+
+/** The API's distance (km from the plot) as the card shows it */
+export const formatKm = (k: number) => (k < 10 ? `${k.toFixed(1)} km` : `${Math.round(k)} km`)
+
+/** A square's three answers in short, in the report's order. Unknown stays "Unknown", never a value. */
+export function squareAnswers(s: Square): { short: string; value: string; unknown: boolean }[] {
+  const f = s.flood
+  const floodValue =
+    f.status === 'unknown' || f.flooded_fraction == null
+      ? 'Unknown'
+      : f.n_flood_dates
+        ? `Water on ${f.n_flood_dates} ${f.n_flood_dates === 1 ? 'date' : 'dates'}`
+        : f.flooded_fraction === 0
+          ? 'No water seen'
+          : `Small patches (${pct(f.flooded_fraction)})` // water under 5% in every pass: not a flood date
+  const t = s.terrain
+  const heightValue = t.status === 'unknown' || t.hand_m == null ? 'Unknown' : `${t.hand_m} m`
+  const g = groundOf(s.ground)
+  return [
+    { short: 'Flood', value: floodValue, unknown: floodValue === 'Unknown' },
+    { short: 'Height', value: heightValue, unknown: heightValue === 'Unknown' },
+    { short: 'Ground', value: g.value, unknown: g.status === 'unknown' },
+  ]
+}
+
+/** What the list is, before and after the button. Never "lower risk": the site gives no risk answer, and a square is
+ *  only higher with no flood date, not safer than a plot that never flooded either. */
+export const SIMILAR_INTRO =
+  'Places within 10 km, a little larger than this plot, higher above the stream and with no flood seen by radar.'
+
+/** The API's largest pre-scanned size (main.SIMILAR_SIZES_HA): a plot this large or larger gets no list */
+export const SIMILAR_MAX_HA = 100
+
+/** An empty list explained: a plot with an unknown answer can't be matched, which is not an error */
+export const noSimilar = (e: Evidence) =>
+  e.plot.area_ha >= SIMILAR_MAX_HA
+    ? `Plots of ${SIMILAR_MAX_HA} ha or more are too large to compare.`
+    : e.flood.status === 'unknown' || e.flood.flooded_fraction == null || e.terrain.hand_m == null
+      ? "Better plots need this plot's flood history and height to be measured, and one of them is unknown here."
+      : 'No better plot within 10 km of this one.'
+
+/** "0.2 m higher": what a square adds over the plot, the one difference the list is about. Null when either height is unknown. */
+export function heightGain(s: Square, plotHand: number | null): string | null {
+  if (plotHand == null || s.terrain.hand_m == null) return null
+  const gain = s.terrain.hand_m - plotHand
+  return gain < 0.05 ? 'slightly higher' : `${gain.toFixed(1)} m higher`
+}
+
+/** Under the list: one line instead of "Unknown" on every card (unknown matches only unknown, so it is usually all of them) */
+export const groundNote = (unknown: number, total: number) =>
+  `Ground movement: unknown for ${unknown === total ? `all ${total}` : `${unknown} of ${total}`}. Too few 100 m squares there have a reliable measurement, which is not the same as stable ground.`
+
+/** The /similar answer holds what the list and the map read */
+export function isSquares(x: unknown): x is Square[] {
+  return (
+    Array.isArray(x) &&
+    x.every(
+      (s) =>
+        obj(s) && typeof s.id === 'string' && isPolygon(s.polygon) && num(s.area_ha) &&
+        obj(s.flood) && status(s.flood) && (s.flood.flooded_fraction === null || num(s.flood.flooded_fraction)) &&
+        obj(s.terrain) && status(s.terrain) && obj(s.ground) && status(s.ground) && typeof s.ground.release === 'string',
+    )
   )
 }

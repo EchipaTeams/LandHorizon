@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowDown, ArrowLeft, Check as CheckIcon, FilePdf, LinkSimple, MapPin, Mountains, SignIn, Waves } from '@phosphor-icons/react'
 import { Logo } from '../components/Logo'
-import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isPolygon, LIMITS, MAX_HA, tooLarge, TRACKS, type Polygon, type Track } from '../api/display'
-import { getEvidence, getFloodMap, MOCK, placeName } from '../api/evidence'
+import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isPolygon, LIMITS, MAX_HA, tooLarge, TRACKS, type Polygon, type Square, type Track } from '../api/display'
+import { getEvidence, getFloodMap, getSimilar, MOCK, placeName } from '../api/evidence'
 import { currentUser, deleteReport, loadReports, logOut, read, saveReport, write, type Report, type SavedReport } from '../lib/account'
 import { DRAW_ZOOM, PlotMap, type Layer, type PlotMapHandle, type Tool } from './PlotMap'
 import { HINTS } from './hints'
 import { MapTopBar, ToolRail, type Recent } from './Toolbar'
-import { ReportView } from './Answers'
+import { ReportView, type Browsing, type SimilarState } from './Answers'
 import { FloodPlayer, type Floods } from './Floods'
 import { ArrowButton } from './Buttons'
 import { Help, MyReports, Samples, type Sample } from './Panels'
@@ -19,6 +19,8 @@ import { at, card, outlineBtn } from './ui'
 // saved: opened from My reports (shows its date and "Check again") rather than just checked
 type Check = { at: 'idle' } | { at: 'loading' } | { at: 'error'; message: string } | { at: 'done'; report: Report; saved: boolean }
 type View = 'check' | 'samples' | 'help' | 'reports'
+
+const NO_SQUARES: Square[] = [] // one array, so the map doesn't redraw on every render
 
 const ZOOM_NOTICE = 'Zoom in until you can see your field, then draw. Searching a village takes you there.'
 
@@ -63,6 +65,17 @@ export function ReportPage() {
   const floodsReq = useRef<AbortController | null>(null)
   const [limits, setLimits] = useState<Limits>(LIMITS) // moved limits last until the page is left
   const use: Use = { track, limits, onLimits: setLimits, onTrack: (t) => (setTrack(t), write(TRACK_KEY, t)) }
+  // Similar plots belong to the report they were asked for: any other report (a new check) shows none
+  const [similar, setSimilar] = useState<{ for: Report; state: NonNullable<SimilarState> } | null>(null)
+  const [hovered, setHovered] = useState<string | null>(null)
+  // Browsing them: the report they were found for, and which square is open. It lasts while that square is the plot on
+  // the map (its check running or done); drawing, editing or opening anything else ends it.
+  const [browsing, setBrowsing] = useState<{ from: { report: Report; saved: boolean }; index: number } | null>(null)
+  const report = check.at === 'done' ? check.report : null
+  const found = browsing && similar?.for === browsing.from.report && similar.state.at === 'done' ? similar.state.squares : null
+  const viewing = browsing && found && plot === found[browsing.index]?.polygon ? browsing : null
+  const similarState = similar && similar.for === (viewing ? viewing.from.report : report) ? similar.state : null
+  const squares = similarState?.at === 'done' ? similarState.squares : NO_SQUARES
 
   useEffect(() => {
     fetch('/sample-plots.geojson')
@@ -145,19 +158,45 @@ export function ReportPage() {
     if (u && saveReport({ id: crypto.randomUUID(), ...report })) setReports(loadReports())
   }
 
+  async function findSimilar(r: Report) {
+    setSimilar({ for: r, state: { at: 'loading' } })
+    const res = await getSimilar(r.plot)
+    setSimilar((s) => (s?.for !== r ? s : { for: r, state: res.ok ? { at: 'done', squares: res.data } : { at: 'error', message: res.message } }))
+  }
+
+  /** A similar square opens as its own report (one /evidence request); the list stays for "Back to your plot" */
+  function openSquare(sq: Square) {
+    setHovered(null)
+    const from = viewing ? viewing.from : check.at === 'done' ? { report: check.report, saved: check.saved } : null
+    setBrowsing(from && { from, index: squares.indexOf(sq) })
+    showPlot(sq.polygon)
+  }
+
+  /** Back from a square to the plot it was found for: its report and list as they were, with no new request */
+  function backToPlot() {
+    if (!viewing) return
+    const { report: r, saved } = viewing.from
+    setBrowsing(null)
+    reopen(r, saved)
+    map.current?.frameSquares()
+  }
+
   function showReport(report: Report, saved: boolean) {
     setCheck({ at: 'done', report, saved })
     history.replaceState(null, '', `#plot=${encodePlot(report.plot)}`) // the address bar is now a share link
   }
 
   /** A saved report opens as it was, with its date (no new request; Check again makes one) */
-  function openReport(r: SavedReport) {
+  const openReport = (r: SavedReport) => reopen(r, true)
+
+  /** Shows a report already in hand, without asking the server again */
+  function reopen(r: Report, saved: boolean) {
     running.current?.abort()
     map.current?.show(r.plot)
     map.current?.setTool(null)
     setTool(null)
     setPlot(r.plot)
-    showReport(r, true)
+    showReport(r, saved)
     setView('check')
     panel.current?.scrollTo(0, 0)
   }
@@ -335,6 +374,10 @@ export function ReportPage() {
                 if (z >= DRAW_ZOOM) setNotice((n) => (n === ZOOM_NOTICE ? null : n))
               }}
               canCheck={check.at === 'idle'}
+              squares={squares}
+              highlight={hovered ?? (viewing ? squares[viewing.index].id : null)}
+              onSquare={openSquare}
+              plotLabel={viewing ? `Better plot ${viewing.index + 1}` : undefined}
             />
             {/* The hero's shade: darker top and bottom edges so the paper controls sit calmly on the photo */}
             <div
@@ -380,6 +423,11 @@ export function ReportPage() {
                   onRun={() => plot && run(plot)}
                   onSamples={() => setView('samples')}
                   onCancel={cancel}
+                  similar={similarState}
+                  onSimilar={() => report && findSimilar(report)}
+                  onSquare={openSquare}
+                  browsing={viewing && { n: viewing.index + 1, total: squares.length, onBack: backToPlot }}
+                  onHover={setHovered}
                 />
               )}
             </div>
@@ -411,7 +459,7 @@ export function ReportPage() {
   )
 }
 
-function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw, onRun, onSamples, onCancel }: {
+function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw, onRun, onSamples, onCancel, similar, onSimilar, onSquare, onHover, browsing }: {
   check: Check
   floods: Floods
   onFloods: () => void
@@ -423,6 +471,11 @@ function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw
   onRun: () => void
   onSamples: () => void
   onCancel: () => void
+  similar: SimilarState
+  onSimilar: () => void
+  onSquare: (square: Square) => void
+  onHover: (id: string | null) => void
+  browsing: Browsing | null
 }) {
   // Tools that work on top of a report (notes, edit) explain themselves here too
   const hint = tool && (
@@ -431,7 +484,22 @@ function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw
     </p>
   )
 
-  if (check.at === 'done') return <ReportView report={check.report} saved={check.saved} hint={hint} use={use} floods={floods} onFloods={onFloods} onRun={onRun} onDraw={onDraw} />
+  if (check.at === 'done')
+    return (
+      <ReportView
+        report={check.report}
+        saved={check.saved}
+        hint={hint}
+        use={use}
+        floods={floods}
+        onFloods={onFloods}
+        onRun={onRun}
+        onDraw={onDraw}
+        // A square's own report shows where it came from instead of a list of its own
+        similar={browsing ? undefined : { state: similar, onFind: onSimilar, onOpen: onSquare, onHover }}
+        browsing={browsing ?? undefined}
+      />
+    )
 
   if (check.at === 'loading')
     return (
