@@ -122,6 +122,7 @@ export function FloodPlayer({ fm, index, onIndex, onClose }: { fm: FloodMap; ind
     return () => clearTimeout(t)
   }, [playing, index, last, onIndex])
   const step = (i: number) => (setPlaying(false), onIndex(Math.max(0, Math.min(last, i))))
+  if (!days[index]) return null // no flood dates to play (or an index past them): nothing to show, not a crash
   const p = days[index].properties
   const note = croplandNote(p.cropland_share)
   const round = 'grid cursor-pointer place-items-center rounded-full transition-colors'
