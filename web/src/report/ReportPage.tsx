@@ -71,6 +71,8 @@ export function ReportPage() {
   // Browsing them: the report they were found for, and which square is open. It lasts while that square is the plot on
   // the map (its check running or done); drawing, editing or opening anything else ends it.
   const [browsing, setBrowsing] = useState<{ from: { report: Report; saved: boolean }; index: number } | null>(null)
+  // The last finished report left for a new plot: "Back to previous plot" returns to it, with no new request
+  const [previous, setPrevious] = useState<{ report: Report; saved: boolean } | null>(null)
   const report = check.at === 'done' ? check.report : null
   const found = browsing && similar?.for === browsing.from.report && similar.state.at === 'done' ? similar.state.squares : null
   const viewing = browsing && found && plot === found[browsing.index]?.polygon ? browsing : null
@@ -106,11 +108,28 @@ export function ReportPage() {
     map.current?.setTool(t)
     setTool(t)
     if (t && t !== 'text' && t !== 'edit') {
+      keepPrevious()
       setPlot(null)
       setCheck({ at: 'idle' })
       setView('check')
       forget()
     }
+  }
+
+  /** Leaving a finished report for another plot (drawn, recent, sample, shared, saved): keep it as the previous plot.
+   *  next: the plot being opened; the same plot again keeps nothing. Squares don't come through here (they have their own back). */
+  function keepPrevious(next?: Polygon) {
+    if (check.at !== 'done') return
+    if (next && JSON.stringify(next.coordinates) === JSON.stringify(check.report.plot.coordinates)) return
+    setPrevious({ report: check.report, saved: check.saved })
+  }
+
+  /** Back to the previous plot. The plot left now becomes the previous one, so going back and forth works. */
+  function backToPrevious() {
+    if (!previous) return
+    const left = check.at === 'done' ? { report: check.report, saved: check.saved } : null
+    setPrevious(left)
+    reopen(previous.report, previous.saved)
   }
 
   /** A new or cleared plot: stop its check and drop its share link */
@@ -169,7 +188,7 @@ export function ReportPage() {
     setHovered(null)
     const from = viewing ? viewing.from : check.at === 'done' ? { report: check.report, saved: check.saved } : null
     setBrowsing(from && { from, index: squares.indexOf(sq) })
-    showPlot(sq.polygon)
+    showPlot(sq.polygon, true)
   }
 
   /** Back from a square to the plot it was found for: its report and list as they were, with no new request */
@@ -187,7 +206,7 @@ export function ReportPage() {
   }
 
   /** A saved report opens as it was, with its date (no new request; Check again makes one) */
-  const openReport = (r: SavedReport) => reopen(r, true)
+  const openReport = (r: SavedReport) => (keepPrevious(r.plot), reopen(r, true))
 
   /** Shows a report already in hand, without asking the server again */
   function reopen(r: Report, saved: boolean) {
@@ -248,7 +267,8 @@ export function ReportPage() {
   }
 
   /** An example, recent or shared plot: show it on the map and check it */
-  function showPlot(p: Polygon) {
+  function showPlot(p: Polygon, fromSquare = false) {
+    if (!fromSquare) keepPrevious(p)
     map.current?.show(p)
     map.current?.setTool(null)
     setTool(null)
@@ -396,6 +416,14 @@ export function ReportPage() {
 
           {/* The report column */}
           <aside className="flex min-h-0 flex-col">
+            {previous && view === 'check' && !viewing && (
+              <div className="shrink-0 px-2 pt-4">
+                <button type="button" onClick={backToPrevious} className={`${outlineBtn} w-full`}>
+                  <ArrowLeft weight="bold" className="size-4" aria-hidden="true" />
+                  Back to previous plot
+                </button>
+              </div>
+            )}
             <div ref={panel} className="min-h-0 flex-1 overflow-y-auto px-2 pb-6 pt-4">
               {view === 'samples' && <Samples samples={samples} onPick={showPlot} onBack={() => setView('check')} />}
               {view === 'help' && <Help onBack={() => setView('check')} />}
