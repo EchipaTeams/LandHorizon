@@ -202,13 +202,12 @@ export const formatHa = (ha: number) => (ha < 10 ? `${ha.toFixed(2)} ha` : `${Ma
 export const MAX_HA = 100
 export const tooLarge = (ha: number) => `This plot is ${formatHa(ha)}. The largest plot we check is ${MAX_HA} ha: zoom in and draw just your plot.`
 
-/** One plain line before the cards: what was measured, what wasn't */
-/** The report's three satellite answers, in the order every view shows them (shelves, step 3, My reports, PDF) */
+/** The report's three satellite answers, in the order every view shows them (shelves, step 3, My reports) */
 export const ANSWERS = [
-  // question: what the buyer asks, the card's title on screen; title: the PDF's plainer heading
-  { id: 'flood', title: 'Flood history', question: 'Has it flooded?', short: 'Flood', of: flood },
-  { id: 'height', title: 'Height above nearest stream', question: 'How high above the nearest stream?', short: 'Height', of: terrain },
-  { id: 'ground', title: 'Ground movement', question: 'Is the ground sinking?', short: 'Ground', of: ground },
+  // question: what the buyer asks, the card's title on screen
+  { id: 'flood', question: 'Has it flooded?', short: 'Flood', of: flood },
+  { id: 'height', question: 'How high above the nearest stream?', short: 'Height', of: terrain },
+  { id: 'ground', question: 'Is the ground sinking?', short: 'Ground', of: ground },
 ] as const
 export type AnswerId = (typeof ANSWERS)[number]['id']
 
@@ -219,23 +218,6 @@ export function statusOf(id: AnswerId, e: Evidence, a: Answer): Status {
   if (a.status === 'unknown') return 'incomplete'
   const v = id === 'flood' ? e.overall?.flood : id === 'height' ? e.overall?.terrain : undefined // old reports have no overall
   return v?.status ?? 'measured'
-}
-
-export function summary(e: Evidence): string {
-  const unknown = ANSWERS.filter((x) => x.of(e).status === 'unknown').map((x) => x.title.toLowerCase())
-  if (unknown.length === 0) return 'All three answers were measured for this plot.'
-  if (unknown.length === 3) return 'The satellites could not answer any of the three questions for this plot. The reasons are below.'
-  const list = unknown.length === 1 ? unknown[0] : `${unknown[0]} and ${unknown[1]}`
-  return `${3 - unknown.length} of 3 answers measured. ${list[0].toUpperCase() + list.slice(1)} ${unknown.length === 1 ? 'is' : 'are'} unknown for this plot; the reason is in ${unknown.length === 1 ? 'its card' : 'their cards'}.`
-}
-
-const year = (iso: string) => iso.slice(0, 4)
-
-/** "Radar flood records 2024 · ground motion 2020-2025": the periods behind the answers, from the API (never hard-coded) */
-export function periods(e: Evidence): string {
-  const a = year(e.flood.period_start)
-  const b = year(e.flood.period_end)
-  return `Radar flood records ${a === b ? a : `${a} to ${b}`} · ground motion ${e.ground.release}`
 }
 
 /** Share links: the plot's corners in the URL hash, "lon,lat;lon,lat;…" to 6 decimals (about 10 cm) */

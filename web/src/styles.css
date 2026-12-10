@@ -487,7 +487,7 @@
 /* Plot report PDF (ReportPage PrintSheet): A4 portrait, browser print dialog */
 @page {
   size: A4;
-  margin: 12mm;
+  margin: 9mm 12mm;
 }
 @media print {
   html,

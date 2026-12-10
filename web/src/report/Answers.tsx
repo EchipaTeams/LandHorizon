@@ -14,7 +14,7 @@ import { SolarBody } from './Solar'
 import type { Use } from './ReportPage'
 import { at, card, outlineBtn, longDate } from './ui'
 
-/** The one-line disclaimer (the report and the PDF use these exact words) */
+/** The one-line disclaimer (the PDF says the same at more length: sheet.ts) */
 export const DISCLAIMER =
   "Informational demo, not professional advice, no guarantee. Not flagged doesn't mean safe. Check with the authorities or an expert before buying or building."
 
@@ -197,23 +197,8 @@ function Shelf({ id, q, answer, status, delay, extra, children }: { id: string; 
   )
 }
 
-/** The API's overall verdict and its reasons, in the API's words */
-export function OverallVerdict({ d, className = '' }: { d: Evidence; className?: string }) {
-  const v = verdict(d)
-  if (!v) return null
-  return (
-    <div className={`${className} rounded-[4px] border border-forest/15 px-3 py-2.5 text-[0.875rem]`}>
-      <h2 className="font-sans text-[0.875rem] font-medium tracking-normal text-forest">Overall: {VERDICT_LABEL[v.status]}</h2>
-      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-ink-soft">
-        {v.reasons.map((r) => <li key={r}>{upper(r)}.</li>)}
-      </ul>
-    </div>
-  )
-}
-
-/** An answer's detail: the reason in ink, its chart, then "How we know" (notes + source).
- *  full: the PDF, where nothing can be opened, prints the notes and source as they are */
-export function AnswerBody({ a, visual, full = false }: { a: Answer; visual?: ReactNode; full?: boolean }) {
+/** An answer's detail: the reason in ink, its chart, then "How we know" (notes + source). */
+export function AnswerBody({ a, visual }: { a: Answer; visual?: ReactNode }) {
   const [reason, ...notes] = a.lines
   const lineCls = 'space-y-1.5 text-[0.8125rem] leading-relaxed text-ink-mute'
   const detail = (
@@ -226,25 +211,11 @@ export function AnswerBody({ a, visual, full = false }: { a: Answer; visual?: Re
   return (
     <>
       <ul className={`mt-3 ${lineCls}`}>
-        <li className="text-[0.9375rem] text-forest">{reason}</li>{/* a li: the PDF sheet shrinks card lines through li */}
+        <li className="text-[0.9375rem] text-forest">{reason}</li>
       </ul>
       {visual}
-      {full ? <div className="mt-2.5">{detail}</div> : <Fold label="How we know">{detail}</Fold>}
+      <Fold label="How we know">{detail}</Fold>
     </>
-  )
-}
-
-/** The PDF's card for one answer: title, status, value, then the whole body */
-export function AnswerCard({ title, a, status, visual }: { title: string; a: Answer; status: Status; visual?: ReactNode }) {
-  return (
-    <article className={`${card} break-inside-avoid`}>
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="font-sans text-[1rem] font-medium tracking-normal">{title}</h2>
-        <StatusChip status={status} />
-      </div>
-      <p className={`mt-4 font-display text-[2rem] leading-none ${a.status === 'unknown' ? 'text-ink-mute' : ''}`}>{a.value}</p>
-      <AnswerBody a={a} visual={visual} full />
-    </article>
   )
 }
 
@@ -283,11 +254,10 @@ function Meaning({ d }: { d: Evidence }) {
 }
 
 const MONTHS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D']
-const dayMonth = (iso: string) => day(iso).replace(/ \d{4}$/, '')
 const hatch = 'bg-[repeating-linear-gradient(135deg,rgba(13,46,35,0.16)_0_1px,transparent_1px_4px)]'
 
 /** The landing's "Four answers" flood grid, fed by the real answer: a row per year, a cell per month, blue = water seen.
- *  Hover a blue month for its dates; the PDF lists them under the grid. Cells pop in with CSS ("Flood grid" in styles.css). */
+ *  Hover a blue month for its dates. Cells pop in with CSS ("Flood grid" in styles.css). */
 function FloodGrid({ rows }: { rows: ReturnType<typeof floodGrid> }) {
   const wet = rows.flatMap((r) => r.months.flatMap((m) => m.dates))
   const outside = rows.some((r) => r.months.some((m) => m.state === 'none'))
@@ -296,7 +266,7 @@ function FloodGrid({ rows }: { rows: ReturnType<typeof floodGrid> }) {
       <div
         role="img"
         aria-label={`Months from ${rows[0].year} to ${rows.at(-1)!.year}. ${wet.length ? `Water seen on ${wet.map(day).join(', ')}.` : 'No month with a flood date.'}`}
-        className="grid grid-cols-[2.5rem_repeat(12,minmax(0,1fr))] gap-1 text-[0.6875rem] text-ink-mute print:gap-[3px] print:text-[0.5625rem]"
+        className="grid grid-cols-[2.5rem_repeat(12,minmax(0,1fr))] gap-1 text-[0.6875rem] text-ink-mute"
       >
         <span />
         {MONTHS.map((m, i) => <span key={i} className="text-center">{m}</span>)}
@@ -308,23 +278,17 @@ function FloodGrid({ rows }: { rows: ReturnType<typeof floodGrid> }) {
                 key={j}
                 title={m.dates.map(day).join(', ') || undefined}
                 style={{ '--d': i * 12 + j } as CSSProperties}
-                className={`flood-cell aspect-square rounded-[1px] print:aspect-auto print:h-[6px] ${m.state === 'wet' ? 'flood-wet bg-water-deep' : m.state === 'clear' ? 'bg-cream-soft' : hatch}`}
+                className={`flood-cell aspect-square rounded-[1px] ${m.state === 'wet' ? 'flood-wet bg-water-deep' : m.state === 'clear' ? 'bg-cream-soft' : hatch}`}
               />
             ))}
           </Fragment>
         ))}
       </div>
-      <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] text-ink-mute print:mt-2 print:gap-x-3 print:text-[0.625rem]">
+      <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] text-ink-mute">
         <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-[1px] bg-water-deep" aria-hidden="true" />Flood date (water on 5% or more in one pass)</span>
         <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-[1px] bg-cream-soft" aria-hidden="true" />No flood date</span>
         {outside && <span className="inline-flex items-center gap-2"><span className={`size-2.5 rounded-[1px] ${hatch}`} aria-hidden="true" />No data</span>}
       </p>
-      {/* Paper has no hover: the exact dates, year by year */}
-      {wet.length > 0 && rows.length > 1 && (
-        <p className="mt-2 hidden text-[0.6875rem] leading-relaxed text-ink-soft print:block">
-          {rows.filter((r) => r.months.some((m) => m.state === 'wet')).map((r) => `${r.year}: ${r.months.flatMap((m) => m.dates).map(dayMonth).join(', ')}`).join(' · ')}
-        </p>
-      )}
     </div>
   )
 }

@@ -17,7 +17,7 @@ export function StatusChip({ status }: { status: Status }) {
   )
 }
 
-/** Detail a buyer can open, folded by default (the FAQ's chevron, flipping up when open). The PDF prints it unfolded. */
+/** Detail a buyer can open, folded by default (the FAQ's chevron, flipping up when open). */
 export function Fold({ label, children }: { label: string; children: ReactNode }) {
   return (
     <details className="group mt-3">
