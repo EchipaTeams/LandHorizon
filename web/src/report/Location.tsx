@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { distance, fromRuler, isCustom, KIND, LIMITS, locationVerdict, nudge, onRuler, TRACKS, upper, type Location, type Nearest, type Rule, type Track } from '../api/display'
+import { distance, fromRuler, isCustom, judged, KIND, LIMITS, locationVerdict, nudge, onRuler, PICKS, TRACKS, upper, type Location, type Nearest, type Pick, type Rule, type Track } from '../api/display'
 import { Fold } from './Bits'
 
 /** The limits the user may have moved, per track; LIMITS until they do */
@@ -9,11 +9,11 @@ const CHIP = { not_flagged: 'Not flagged', flagged: 'Flagged', incomplete: 'Unkn
 const hatch = 'bg-[repeating-linear-gradient(135deg,#e8e2d2_0_3px,transparent_3px_6px)]'
 const limitText = (r: Rule) => `${r.side === 'max' ? 'within' : 'at least'} ${r.km} km`
 
-/** Homes / Industry, drawn like the map's Satellite / Map switch. Nothing is picked until the user picks */
-export function TrackSwitch({ track, onTrack, small = false }: { track: Track | null; onTrack: (t: Track) => void; small?: boolean }) {
+/** Homes / Industry / Solar parks, drawn like the map's Satellite / Map switch. Nothing is picked until the user picks */
+export function TrackSwitch({ track, onTrack, small = false }: { track: Pick | null; onTrack: (t: Pick) => void; small?: boolean }) {
   return (
     <div role="group" aria-label="What will you build?" className="inline-flex shrink-0 rounded-[9px] bg-cream p-0.5 text-[0.8125rem] font-medium">
-      {(Object.keys(TRACKS) as Track[]).map((t) => (
+      {(Object.keys(PICKS) as Pick[]).map((t) => (
         <button
           key={t}
           type="button"
@@ -21,7 +21,7 @@ export function TrackSwitch({ track, onTrack, small = false }: { track: Track | 
           aria-pressed={track === t}
           className={`cursor-pointer rounded-[7px] transition-colors ${small ? 'px-2.5 py-1' : 'px-3 py-1.5'} ${track === t ? 'bg-forest text-on-dark' : 'text-ink-soft hover:text-forest'}`}
         >
-          {TRACKS[t]}
+          {PICKS[t]}
         </button>
       ))}
     </div>
@@ -32,17 +32,18 @@ export function TrackSwitch({ track, onTrack, small = false }: { track: Track | 
  *  The question, the short answer and the verdict sit above it (Answers.tsx) */
 export function LocationBody({ loc, track, limits, onTrack, onLimits }: {
   loc: Location
-  track: Track | null
+  track: Pick | null
   limits: Limits
-  onTrack: (t: Track) => void
+  onTrack: (t: Pick) => void
   onLimits: (l: Limits) => void
 }) {
-  const rules = track ? limits[track] : []
-  const v = track && locationVerdict(loc, track, rules)
-  const custom = track !== null && isCustom(rules, track)
+  const t = judged(track) // solar: picked, but nothing to judge it with yet
+  const rules = t ? limits[t] : []
+  const v = t && locationVerdict(loc, t, rules)
+  const custom = t !== null && isCustom(rules, t)
   const byKind = new Map(loc.nearest.map((n) => [n.kind, n]))
   const others = loc.nearest.filter((n) => !rules.some((r) => r.kind === n.kind))
-  const setRule = (i: number, km: number) => track && onLimits({ ...limits, [track]: rules.map((r, j) => (j === i ? { ...r, km } : r)) })
+  const setRule = (i: number, km: number) => t && onLimits({ ...limits, [t]: rules.map((r, j) => (j === i ? { ...r, km } : r)) })
 
   return (
     <>
@@ -53,11 +54,11 @@ export function LocationBody({ loc, track, limits, onTrack, onLimits }: {
       {/* Only a flag or a gap gets words: "All limits met" is already in the menu and the card's header, and the rulers show it */}
       {(!v || v.status !== 'not_flagged') && (
         <ul className="mt-3 space-y-1 text-[0.9375rem] leading-snug text-forest">
-          {!v ? <li>Pick one to see if this place fits it.</li> : v.reasons.map((r) => <li key={r}>{upper(r)}.</li>)}
+          {!v ? <li>{track === 'solar' ? 'Limits for solar parks are still being worked on, so there is no verdict yet. The distances below are measured.' : 'Pick one to see if this place fits it.'}</li> : v.reasons.map((r) => <li key={r}>{upper(r)}.</li>)}
         </ul>
       )}
 
-      {track && (
+      {t && (
         <>
           <ul className="mt-4 space-y-3.5">
             {rules.map((r, i) => (
@@ -70,7 +71,7 @@ export function LocationBody({ loc, track, limits, onTrack, onLimits }: {
           <p className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 text-[0.8125rem] text-ink-mute">
             Drag a limit to set your own.
             {custom && (
-              <button type="button" onClick={() => onLimits({ ...limits, [track]: LIMITS[track] })} className="cursor-pointer font-medium text-green-mid underline underline-offset-2 hover:text-forest">
+              <button type="button" onClick={() => onLimits({ ...limits, [t]: LIMITS[t] })} className="cursor-pointer font-medium text-green-mid underline underline-offset-2 hover:text-forest">
                 Back to the standard limits
               </button>
             )}
@@ -79,7 +80,7 @@ export function LocationBody({ loc, track, limits, onTrack, onLimits }: {
       )}
 
       {/* Picked: the kinds the track doesn't judge fold away. Not picked: all seven, nothing else to show */}
-      {track ? (
+      {t ? (
         <Fold label={`Also nearby (${others.length})`}>
           <Rows list={others} searchKm={loc.search_km} />
         </Fold>
@@ -184,9 +185,10 @@ function Ruler({ n, rule, searchKm, order, onLimit }: { n: Nearest | undefined; 
 
 /** The PDF's location strip, a few lines so the sheet stays one A4 page. Paper can't be dragged, so each judged kind
  *  says its distance against its limit in words (the API's reasons, without repeating the distance list) */
-export function LocationPrint({ loc, track, limits }: { loc: Location; track: Track | null; limits: Limits }) {
-  const rules = track ? limits[track] : []
-  const v = track && locationVerdict(loc, track, rules)
+export function LocationPrint({ loc, track, limits }: { loc: Location; track: Pick | null; limits: Limits }) {
+  const t = judged(track)
+  const rules = t ? limits[t] : []
+  const v = t && locationVerdict(loc, t, rules)
   const byKind = new Map(loc.nearest.map((n) => [n.kind, n]))
   const item = (n: Nearest, r?: Rule) => {
     const broken = r && n.distance_km !== null && (r.side === 'max' ? n.distance_km > r.km : n.distance_km < r.km)
@@ -201,10 +203,10 @@ export function LocationPrint({ loc, track, limits }: { loc: Location; track: Tr
   return (
     <section className="mt-2 break-inside-avoid border-t border-forest/15 pt-1.5 text-[0.6875rem] leading-snug text-ink-soft">
       <span className="font-medium text-forest">
-        Location{v ? ` for ${TRACKS[track!].toLowerCase()}: ${CHIP[v.status]}${isCustom(rules, track!) ? " (custom limits, not LandHorizon's standard ones)" : ''}.` : ': not judged, no use was picked.'}
+        Location{v && t ? ` for ${TRACKS[t].toLowerCase()}: ${CHIP[v.status]}${isCustom(rules, t) ? " (custom limits, not LandHorizon's standard ones)" : ''}.` : track === 'solar' ? ': not judged, limits for solar parks are still being worked on.' : ': not judged, no use was picked.'}
       </span>{' '}
       {join(rules.flatMap((r) => (byKind.get(r.kind) ? [item(byKind.get(r.kind)!, r)] : [])))}
-      {track ? '. Also nearby: ' : ''}
+      {t ? '. Also nearby: ' : ''}
       {join(loc.nearest.filter((n) => !rules.some((r) => r.kind === n.kind)).map((n) => item(n)))}. Straight-line distances, not by road. Map
       data © OpenStreetMap contributors{loc.osm_date ? `, ${loc.osm_date}` : ''}.
     </section>

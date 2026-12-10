@@ -1,12 +1,12 @@
 import { Logo } from '../components/Logo'
-import { ANSWERS, formatHa, periods, statusOf, summary, type Track } from '../api/display'
+import { ANSWERS, formatHa, periods, statusOf, summary, type Pick } from '../api/display'
 import type { Report } from '../lib/account'
 import { AnswerCard, AnswerVisual, DISCLAIMER, OverallVerdict } from './Answers'
 import { LocationPrint, type Limits } from './Location'
 import { longDate } from './ui'
 
 /** The PDF: one A4 page, shown only when printing (Felt's print layout: logo, map, legend, sources) */
-export function PrintSheet({ image, report, track, limits }: { image: string; report: Report; track: Track | null; limits: Limits }) {
+export function PrintSheet({ image, report, track, limits }: { image: string; report: Report; track: Pick | null; limits: Limits }) {
   const { plot, data, place, mock } = report
   const corners = plot.coordinates[0].slice(0, -1).map(([lon, lat]) => `${lat.toFixed(6)}, ${lon.toFixed(6)}`)
   return (

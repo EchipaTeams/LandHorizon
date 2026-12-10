@@ -13,6 +13,7 @@ const PEOPLE = [
   {
     icon: Buildings,
     who: 'Property developers',
+    use: 'residential',
     line: 'Check each plot on your shortlist for past floods and sinking ground.',
     img: '/images/residential-edge.webp',
     size: [1200, 800] as Point,
@@ -23,6 +24,7 @@ const PEOPLE = [
   {
     icon: Warehouse,
     who: 'Warehouse and road builders',
+    use: 'industrial',
     line: 'See which parts of a large site have flooded or are sinking, and find similar sites nearby.',
     img: '/images/warehouse-fields.webp',
     size: [1200, 800] as Point,
@@ -33,6 +35,7 @@ const PEOPLE = [
   {
     icon: SolarPanel,
     who: 'Solar park developers',
+    use: 'solar',
     line: 'Panels stay for decades, so check the land has stayed dry and level.',
     img: '/images/solar-park.webp',
     size: [1200, 900] as Point,
@@ -289,12 +292,14 @@ export function Audiences() {
 
         {/* Desktop with a mouse: the hovered card opens wide over its neighbours (styles.css, "Audience cards") */}
         <ul className="who-grid mt-10 grid gap-4 sm:gap-5 md:grid-cols-3 lg:mt-16 lg:flex">
-          {PEOPLE.map(({ icon: WhoIcon, who, line, img, size, plot, alt, credit }) => (
+          {PEOPLE.map(({ icon: WhoIcon, who, use, line, img, size, plot, alt, credit }) => (
             <li
               key={who}
               // Phones: shorter cards (17 rem, was 460 px: the three took two screens); tablets and desktop as before
               className="who-card relative isolate flex min-h-[17rem] flex-col justify-end overflow-hidden rounded-xl bg-forest-deep p-5 text-on-dark sm:min-h-[520px] sm:p-6 lg:flex-1 lg:basis-0"
             >
+              {/* The whole card opens the report with "What will you build?" already picked for these people */}
+              <a href={`/report?use=${use}`} aria-label={`${who}: check a plot`} className="absolute inset-0 z-10 rounded-[inherit]" />
               <div className="who-media absolute inset-x-0 top-[-8%] -z-10 h-[116%]">
                 <div className="who-zoom relative size-full">
                   <img

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type Keyboar
 import { ArrowDown, ArrowLeft, ArrowUpRight, MagnifyingGlass, Waves } from '@phosphor-icons/react'
 import {
   ANSWERS, day, floodGrid, formatHa, formatKm, groundNote, heightGain, locationShort, locationVerdict, meaning, noSimilar, SIMILAR_INTRO,
-  SIMILAR_MAX_HA, squareAnswers, statusOf, TRACKS, upper, verdict, VERDICT_LABEL, type Answer, type AnswerId, type Evidence, type Location,
+  SIMILAR_MAX_HA, judged, PICKS, squareAnswers, statusOf, upper, verdict, VERDICT_LABEL, type Answer, type AnswerId, type Evidence, type Location,
   type Square, type Status,
 } from '../api/display'
 import { Fold, StatusChip } from './Bits'
@@ -159,13 +159,14 @@ function LikelihoodBody({ l }: { l: NonNullable<Evidence['likelihood']> }) {
 }
 
 function locationStop(loc: Location, use: Use): Stop {
-  const rules = use.track ? use.limits[use.track] : []
+  const t = judged(use.track)
+  const rules = t ? use.limits[t] : []
   return {
     id: 'location',
     short: 'Location',
-    q: use.track ? `Is the location right for ${TRACKS[use.track].toLowerCase()}?` : 'Is the location right?',
-    answer: locationShort(loc, use.track, rules),
-    status: use.track ? locationVerdict(loc, use.track, rules).status : null,
+    q: use.track ? `Is the location right for ${PICKS[use.track].toLowerCase()}?` : 'Is the location right?',
+    answer: use.track === 'solar' ? 'Limits coming soon' : locationShort(loc, t, rules),
+    status: t ? locationVerdict(loc, t, rules).status : null,
     body: <LocationBody loc={loc} {...use} />,
   }
 }

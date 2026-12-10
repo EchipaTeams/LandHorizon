@@ -324,6 +324,15 @@ export type Rule = { kind: Kind; km: number; side: 'max' | 'min' }
 /** What the user picks, before the check or on the card; the API judges both, so switching needs no new check */
 export const TRACKS: Record<Track, string> = { residential: 'Homes', industrial: 'Industry' }
 
+/** What the user may pick: a track the API judges, or solar parks.
+ *  shortcut: solar is UI only (no limits, no verdict) until the API judges solar parks; then make it a Track */
+export type Pick = Track | 'solar'
+export const PICKS: Record<Pick, string> = { ...TRACKS, solar: 'Solar parks' }
+/** A pick from outside (the browser's storage, the landing's ?use= link), checked */
+export const isPick = (x: unknown): x is Pick => typeof x === 'string' && Object.hasOwn(PICKS, x)
+/** The pick as a track the API judges, or null: nothing picked, or solar (no limits yet) */
+export const judged = (p: Pick | null): Track | null => (p === 'solar' ? null : p)
+
 /** The API's standard limits (RESIDENTIAL_* and INDUSTRIAL_* in api/main.py), in the API's order.
  *  shortcut: a copy of the API's constants (Matei OK'd it for the demo, 6 Dec 2026). The test runs judge() with these against
  *  the API's own verdicts, so a limit changed in api/main.py fails npm test once mock.json is regenerated. */

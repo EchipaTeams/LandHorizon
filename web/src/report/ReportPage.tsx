@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowDown, ArrowLeft, Check as CheckIcon, FilePdf, LinkSimple, MapPin, Mountains, SignIn, Waves } from '@phosphor-icons/react'
 import { Logo } from '../components/Logo'
-import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isPolygon, LIMITS, MAX_HA, tooLarge, TRACKS, type Polygon, type Square, type Track } from '../api/display'
+import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isPick, isPolygon, LIMITS, MAX_HA, PICKS, tooLarge, type Pick, type Polygon, type Square } from '../api/display'
 import { getEvidence, getFloodMap, getSimilar, MOCK, placeName } from '../api/evidence'
 import { currentUser, deleteReport, loadReports, logOut, read, saveReport, write, type Report, type SavedReport } from '../lib/account'
 import { DRAW_ZOOM, PlotMap, type Layer, type PlotMapHandle, type Tool } from './PlotMap'
@@ -32,15 +32,21 @@ function loadRecent(): Recent[] {
   return Array.isArray(list) ? list.filter((r): r is Recent => isPolygon(r?.plot) && typeof r.ha === 'number' && typeof r.at === 'string') : []
 }
 
-// What the user will build (Location card): the last pick, in this browser only; nothing until they pick once
+// What the user will build (Location card): the last pick, in this browser only; nothing until they pick once.
+// The landing's audience cards link to /report?use=residential|industrial|solar: that pick wins, and is remembered.
 const TRACK_KEY = 'landhorizon.track'
-const loadTrack = (): Track | null => {
+const loadTrack = (): Pick | null => {
+  const linked = new URLSearchParams(location.search).get('use')
+  if (isPick(linked)) {
+    write(TRACK_KEY, linked)
+    return linked
+  }
   const t = read<unknown>(TRACK_KEY, null)
-  return typeof t === 'string' && Object.hasOwn(TRACKS, t) ? (t as Track) : null
+  return isPick(t) ? t : null
 }
 
 /** The Location card's state, shared by step 3, the report and the PDF */
-export type Use = { track: Track | null; limits: Limits; onTrack: (t: Track) => void; onLimits: (l: Limits) => void }
+export type Use = { track: Pick | null; limits: Limits; onTrack: (t: Pick) => void; onLimits: (l: Limits) => void }
 
 export function ReportPage() {
   const map = useRef<PlotMapHandle>(null)
@@ -619,10 +625,10 @@ function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw
 /** Step 3: what the report will answer, as a quiet checklist (the landing's Four answers icons; MapPin for location).
  *  No chevrons: nothing opens here. The location question follows the Homes / Industry choice above it */
 const PREVIEW_ICONS = { flood: Waves, height: Mountains, ground: ArrowDown } as const
-function Preview({ track }: { track: Track | null }) {
+function Preview({ track }: { track: Pick | null }) {
   const rows = [
     ...ANSWERS.map((x) => ({ q: x.question, Icon: PREVIEW_ICONS[x.id] })),
-    { q: track ? `Is the location right for ${TRACKS[track].toLowerCase()}?` : 'Is the location right?', Icon: MapPin },
+    { q: track ? `Is the location right for ${PICKS[track].toLowerCase()}?` : 'Is the location right?', Icon: MapPin },
   ]
   return (
     <ul aria-label="What you'll get" className="mt-2.5 space-y-1.5 rounded-[4px] border border-dashed border-forest/25 px-3 py-2.5 text-[0.875rem] leading-snug text-ink-soft">

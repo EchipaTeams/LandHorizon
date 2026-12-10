@@ -149,3 +149,11 @@ test('answers from storage or the network are checked before they render', async
 test('an answer the site cannot read is an error, not a crash or a stuck "Reading the records…"', () => {
   assert.match(errorMessage(200), /could not be read/)
 })
+
+test("the landing's ?use= link and the stored pick are checked: only homes, industry or solar get through, solar is never judged", async () => {
+  const { isPick, judged } = await import('../src/api/display.ts')
+  for (const ok of ['residential', 'industrial', 'solar']) assert.equal(isPick(ok), true)
+  for (const bad of [null, '', 'farm', 'toString', '__proto__', 42]) assert.equal(isPick(bad), false)
+  assert.equal(judged('solar'), null)
+  assert.equal(judged('industrial'), 'industrial')
+})
