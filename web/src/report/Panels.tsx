@@ -3,9 +3,13 @@ import { FilePdf, Trash } from '@phosphor-icons/react'
 import { ANSWERS, formatHa, type Polygon } from '../api/display'
 import type { SavedReport } from '../lib/account'
 import { ArrowButton, BackLink } from './Buttons'
-import { card } from './ui'
+import { at, card } from './ui'
 
 export type Sample = { name: string; note: string; expect: string; area_ha: number; geometry: Polygon }
+
+// Entrances: the same wave as "Check a plot" (styles.css "Plot page"): heading 0, intro 80, content from 150 ms, each
+// rising 8-10px out of a slight blur. CSS only, a handful of blocks a view (never one per card), and it plays once each time
+// the view opens; reduced motion shows the final state
 
 // The backend's test plots, grouped by what the team expects to see (the "expect" field of plots.geojson)
 const GROUPS: [string, string][] = [
@@ -27,10 +31,10 @@ export function Samples({ samples, onPick, onBack }: { samples: Sample[]; onPick
   return (
     <>
       <BackLink onClick={onBack} />
-      <h1 className="mt-3 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">Example plots</h1>
-      <p className="mt-3 text-ink-soft">Real plots around Galați that our data team checks its results on, grouped by what they show. Click one to check it.</p>
-      {groups.filter(([, list]) => list.length > 0).map(([label, list]) => (
-        <section key={label} className="mt-6">
+      <h1 className="lh-in mt-3 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">Example plots</h1>
+      <p style={at(80, 8)} className="lh-in mt-3 text-ink-soft">Real plots around Galați that our data team checks its results on, grouped by what they show. Click one to check it.</p>
+      {groups.filter(([, list]) => list.length > 0).map(([label, list], k) => (
+        <section key={label} style={at(150 + k * 50, 10)} className="lh-in mt-6">
           <h2 className="font-sans text-[0.9375rem] font-medium tracking-normal text-ink-soft">{label}</h2>
           <ul className="mt-2 space-y-2">
             {list.map((s, i) => (
@@ -56,8 +60,8 @@ export function Help({ onBack }: { onBack: () => void }) {
   return (
     <>
       <BackLink onClick={onBack} />
-      <h1 className="mt-3 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">How it works</h1>
-      <div className="mt-5 space-y-4 text-[0.9375rem] leading-relaxed text-ink-soft">
+      <h1 className="lh-in mt-3 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">How it works</h1>
+      <div style={at(80, 10)} className="lh-in mt-5 space-y-4 text-[0.9375rem] leading-relaxed text-ink-soft">
         <p>Press Draw on the map and outline your plot (polygon, rectangle, circle or freehand), then press Check this plot. Edit corners fixes a corner without redrawing, and notes mark things like a well or a road. Only its outline is sent to our server, which reads the satellite records for that exact shape.</p>
         <p><strong className="font-medium text-forest">Flood history:</strong> the dates Sentinel-1 radar saw standing water on the plot.</p>
         <p><strong className="font-medium text-forest">Height above the nearest stream or drainage channel:</strong> how high the plot sits above it.</p>
@@ -84,27 +88,27 @@ export function MyReports({ user, reports, onOpen, onPdf, onDelete, onDraw, onBa
   return (
     <>
       <BackLink onClick={onBack} />
-      <h1 className="mt-3 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">My reports</h1>
+      <h1 className="lh-in mt-3 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">My reports</h1>
       {!user ? (
         <>
-          <p className="mt-3 text-ink-soft">Log in to keep every plot you check, and open its report again later.</p>
-          <div className="mt-6">
+          <p style={at(80, 8)} className="lh-in mt-3 text-ink-soft">Log in to keep every plot you check, and open its report again later.</p>
+          <div style={at(150, 8)} className="lh-in mt-6">
             <ArrowButton onClick={() => (location.href = '/login')}>Log in</ArrowButton>
           </div>
         </>
       ) : reports.length === 0 ? (
         <>
-          <p className="mt-3 text-ink-soft">No saved reports yet. Every plot you check while logged in is saved here.</p>
-          <div className="mt-6">
+          <p style={at(80, 8)} className="lh-in mt-3 text-ink-soft">No saved reports yet. Every plot you check while logged in is saved here.</p>
+          <div style={at(150, 8)} className="lh-in mt-6">
             <ArrowButton onClick={onDraw}>Check a plot</ArrowButton>
           </div>
         </>
       ) : (
         <>
-          <p className="mt-3 text-ink-soft">
+          <p style={at(80, 8)} className="lh-in mt-3 text-ink-soft">
             {reports.length} {reports.length === 1 ? 'report' : 'reports'}, newest first. Saved in this browser only.
           </p>
-          <ul className="mt-5 space-y-3">
+          <ul style={at(150, 10)} className="lh-in mt-5 space-y-3">
             {reports.map((r) => (
               <li key={r.id} className={`${card} !p-4`}>
                 <p className="flex items-baseline justify-between gap-3">
