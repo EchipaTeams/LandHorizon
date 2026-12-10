@@ -50,6 +50,23 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
   })
   // Reports saved before 6 Dec 2026 have no location
   if (d.location) stops.push(locationStop(d.location, use))
+  // Always a tab: without likelihood (a report from before 10 Dec, or a server not yet redeployed) it says so, with no
+  // chip: Unknown means the satellites couldn't see, not that the server didn't answer
+  const l = d.likelihood
+  stops.push({
+    id: 'likely',
+    short: 'Likely',
+    q: 'How likely is it to happen again?',
+    answer: l ? `Flooding ${l.flood.level} · ground ${l.ground.level}` : 'Not in this report',
+    status: null,
+    body: l ? <LikelihoodBody l={l} /> : (
+      <p className="mt-3 text-[0.9375rem] leading-relaxed text-forest">
+        The server that made this report doesn't send the likelihood yet. Reports from the updated server show it here, and a saved report shows it once checked again.
+      </p>
+    ),
+  })
+  // Not on a better plot's own report
+  if (similar) stops.push({ id: 'nearby', short: 'Nearby', q: 'Are there better plots nearby?', answer: nearbyShort(report, similar.state), status: null, body: <SimilarPlots report={report} {...similar} /> })
   return (
     <section aria-label="Report">
       {hint}
@@ -84,9 +101,7 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
       </div>
 
       <Sections stops={stops} />
-      {d.likelihood && <LikelihoodCard l={d.likelihood} />}
       <Meaning d={d} />
-      {similar && <SimilarPlots report={report} {...similar} />}
       {/* Not on a better plot's report: there the way on is "Back to your plot" at the top */}
       {!browsing && (
         <div style={at(300)} className="lh-fade mt-6">
@@ -102,14 +117,13 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
 
 const LEVELS = ['low', 'medium', 'high'] as const
 
-/** "Likelihood it happens again" (the API's likelihood, 10 Dec 2026): the landing's Low / Medium / High bars, lit by the
- *  level. Unknown lights none. It counts what was recorded; it is not a forecast. */
-function LikelihoodCard({ l }: { l: NonNullable<Evidence['likelihood']> }) {
+/** The Likely tab, "Likelihood it happens again" (the API's likelihood, 10 Dec 2026): the landing's Low / Medium / High
+ *  bars, lit by the level. Unknown lights none. It counts what was recorded; it is not a forecast. */
+function LikelihoodBody({ l }: { l: NonNullable<Evidence['likelihood']> }) {
   const rows = [['Flooding', Waves, l.flood], ['Ground movement', ArrowDown, l.ground]] as const
   return (
-    <article style={at(285, 14)} className={`${card} lh-in mt-6`}>
-      <h2 className="font-sans text-[1rem] font-medium tracking-normal">Likelihood it happens again</h2>
-      <ul className="mt-5 space-y-5">
+    <>
+      <ul className="mt-4 space-y-5">
         {rows.map(([label, Icon, { level, reasons }]) => (
           <li key={label}>
             <div className="flex items-center justify-between gap-3">
@@ -140,7 +154,7 @@ function LikelihoodCard({ l }: { l: NonNullable<Evidence['likelihood']> }) {
       <p className="mt-5 border-t border-forest/10 pt-4 text-[0.8125rem] leading-relaxed text-ink-mute">
         This counts what was recorded. It is not a forecast.
       </p>
-    </article>
+    </>
   )
 }
 
@@ -164,6 +178,11 @@ type Stop = { id: string; short: string; q: string; answer: string; status: Stat
  *  in styles.css). The row is inset so the card keeps its rounded top corners, and the gap between tabs equals the
  *  flare's width, so nothing overlaps. Sticks to the top of the panel while the answer scrolls. Arrow keys, Home and
  *  End move between tabs. */
+/** Each tab's width: whole pixels (a fractional edge puts the foot's rounding a pixel off), its name plus ~8px a side.
+ *  All even, like the 12px gaps, so the centred row lands on whole pixels too. Six fit the 480px panel with 22px to spare
+ *  each side, so the card's top corners stay in view. */
+const TAB_W: Record<string, number> = { flood: 52, height: 58, ground: 64, location: 72, likely: 52, nearby: 62 }
+
 function Sections({ stops }: { stops: Stop[] }) {
   const [id, setId] = useState(stops[0].id)
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
@@ -183,7 +202,7 @@ function Sections({ stops }: { stops: Stop[] }) {
   // One box around tabs and card: the tabs stick only while their card is in view, not over the sections below it
   return (
     <div>
-      <div role="tablist" aria-label="Report sections" onKeyDown={onKey} className="sticky -top-4 z-10 -mx-2 mt-4 grid items-end justify-center gap-3 bg-cream px-[calc(0.5rem+22px)] pt-1.5" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 5rem))` }}>
+      <div role="tablist" aria-label="Report sections" onKeyDown={onKey} className="sticky -top-4 z-10 -mx-2 mt-4 grid items-end justify-center gap-3 bg-cream px-[calc(0.5rem+22px)] pt-1.5" style={{ gridTemplateColumns: stops.map((s) => `${TAB_W[s.id] ?? 64}px`).join(' ') }}>
         {stops.map((s, k) => {
           const on = k === i
           return (
@@ -197,7 +216,7 @@ function Sections({ stops }: { stops: Stop[] }) {
               aria-controls={`answer-${s.id}`}
               tabIndex={on ? 0 : -1}
               onClick={() => setId(s.id)}
-              className={`relative flex cursor-pointer items-center justify-center border border-forest/15 px-1.5 text-[0.875rem] leading-tight motion-safe:transition-colors ${on ? 'lh-tab-on z-10 -mb-px h-[37px] rounded-t-[14px] border-b-0 bg-paper pb-px font-semibold text-forest' : 'mb-1 h-[30px] rounded-[14px] bg-cream-soft font-medium text-ink-soft hover:bg-paper/60'}`}
+              className={`relative flex cursor-pointer items-center justify-center border border-forest/15 text-[0.8125rem] leading-tight motion-safe:transition-colors ${on ? 'lh-tab-on z-10 -mb-px h-[37px] rounded-t-[14px] border-b-0 bg-paper pb-px font-semibold text-forest' : 'mb-1 h-[30px] rounded-[14px] bg-cream-soft font-medium text-ink-soft hover:bg-paper/60'}`}
             >
               {s.short}
             </button>
@@ -401,14 +420,25 @@ export type SimilarState = { at: 'loading' } | { at: 'done'; squares: Square[] }
 export type Browsing = { n: number; total: number; onBack: () => void }
 type SimilarProps = { state: SimilarState; onFind: () => void; onOpen: (square: Square) => void; onHover: (id: string | null) => void }
 
-/** "Better plots nearby": asked for with a button (not on every check), then up to 5 squares, also drawn on the map */
+/** The Nearby tab's answer in a few words */
+function nearbyShort(report: Report, state: SimilarState) {
+  if (report.mock) return 'Not in mock mode'
+  if (report.data.plot.area_ha >= SIMILAR_MAX_HA) return 'Plot too large to compare'
+  if (state === null) return 'Not looked for yet'
+  if (state.at === 'loading') return 'Looking…'
+  if (state.at === 'error') return 'The search failed'
+  const n = state.squares.length
+  return n ? `${n} better ${n === 1 ? 'plot' : 'plots'} found` : 'None found'
+}
+
+/** The Nearby tab, "Better plots nearby": asked for with a button (not on every check), then up to 5 squares, also drawn on the map */
 function SimilarPlots({ report, state, onFind, onOpen, onHover }: SimilarProps & { report: Report }) {
   const d = report.data
   const note = 'mt-4 rounded-[4px] border border-forest/15 px-4 py-3 text-[0.9375rem] leading-relaxed text-ink-soft'
-  const heading = useRef<HTMLHeadingElement>(null)
+  const heading = useRef<HTMLParagraphElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const phase = state?.at
-  // The answer replaces the button: focus would fall to the page, so it moves to the heading (which also brings the list
+  // The answer replaces the button: focus would fall to the page, so it moves to the intro line (which also brings the list
   // into view). Only when focus was still on the button or already lost, never pulled away from somewhere else.
   useEffect(() => {
     if (!phase || phase === 'loading') return
@@ -429,10 +459,9 @@ function SimilarPlots({ report, state, onFind, onOpen, onHover }: SimilarProps &
           : noSimilar(d)
         : ''
   return (
-    <section style={at(330, 14)} className="lh-in mt-8 border-t border-forest/10 pt-6" aria-labelledby="similar-title">
-      <h2 ref={heading} tabIndex={-1} id="similar-title" className="text-[1.75rem] leading-tight tracking-[-0.02em] focus:outline-none">Better plots nearby</h2>
+    <>
       <p className="sr-only" aria-live="polite">{announce}</p>
-      <p className="mt-2 text-[0.9375rem] leading-relaxed text-ink-soft">{SIMILAR_INTRO}</p>
+      <p ref={heading} tabIndex={-1} className="mt-3 text-[0.9375rem] leading-relaxed text-forest focus:outline-none">{SIMILAR_INTRO}</p>
       {report.mock ? (
         <p className={note}>Better plots nearby are not available in mock mode.</p>
       ) : d.plot.area_ha >= SIMILAR_MAX_HA ? (
@@ -503,6 +532,6 @@ function SimilarPlots({ report, state, onFind, onOpen, onHover }: SimilarProps &
           </ul>
         </>
       )}
-    </section>
+    </>
   )
 }

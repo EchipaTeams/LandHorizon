@@ -371,7 +371,7 @@ export function ReportPage() {
           </div>
         </header>
 
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_420px] gap-3 lg:gap-4">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_480px] gap-3 lg:gap-4">
           {/* The map in the hero's inset frame */}
           <div className="relative isolate overflow-hidden rounded-(--radius-frame) bg-forest-deep">
             <ToolRail
