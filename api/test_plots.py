@@ -1,7 +1,7 @@
 """The 29 test plots of milestone 3 (data/sample/plots.geojson) against the real layers.
 
-Skipped unless data/processed/ holds hand.tif, ground.tif, worldcover.tif, location.json and a flood_gfm.tif that covers all of 2024
-(pipeline/hand.py, pipeline/ground.py, pipeline/worldcover.py, pipeline/location.py, then pipeline/flood_gfm.py 2015-01-01 2025-05-01,
+Skipped unless data/processed/ holds hand.tif, ground.tif, worldcover.tif, slope.tif, location.json and a flood_gfm.tif that covers all of 2024
+(pipeline/hand.py, pipeline/ground.py, pipeline/worldcover.py, pipeline/slope.py, pipeline/location.py, then pipeline/flood_gfm.py 2015-01-01 2025-05-01,
 the 2015 – 13 Apr 2025 history; a 2024-only build works too).
 
   uv run pytest api/test_plots.py
@@ -45,14 +45,14 @@ def flood_tags():
 
 def layers_ready():
     tags = flood_tags()
-    return (main.HAND_PATH.exists() and main.GROUND_PATH.exists() and main.WORLDCOVER_PATH.exists()
+    return (main.HAND_PATH.exists() and main.GROUND_PATH.exists() and main.WORLDCOVER_PATH.exists() and main.SLOPE_PATH.exists()
             and main.LOCATION_PATH.exists() and tags.get("period_start", "9") <= "2024-01-01" and tags.get("period_end", "0") >= "2025-01-01")
 
 
 STARTS_BEFORE_2024 = flood_tags().get("period_start", "9") < "2024-01-01"  # the 2015 - 2025 file, not the 2024 one
 
 
-pytestmark = pytest.mark.skipif(not layers_ready(), reason="needs hand.tif, ground.tif, worldcover.tif, location.json and a flood_gfm.tif covering 2024")
+pytestmark = pytest.mark.skipif(not layers_ready(), reason="needs hand.tif, ground.tif, worldcover.tif, slope.tif, location.json and a flood_gfm.tif covering 2024")
 
 
 def evidence(plot):
@@ -165,6 +165,18 @@ def test_water_seen_flooded_keeps_its_flag():
     assert pond["flood_dates"] == ["2023-05-07"]
 
 
+SITE_PLOTS = json.loads((Path(__file__).resolve().parents[1] / "web" / "public" / "sample-plots.geojson").read_text("utf-8"))["features"]
+
+
+@pytest.mark.skipif(not STARTS_BEFORE_2024, reason="2024-only flood file: their flood dates are mostly before 2024")
+@pytest.mark.parametrize("plot", [pytest.param(p, id=p["properties"]["name"]) for p in SITE_PLOTS
+                                  if p["properties"]["expect"] == "flood_and_ground"])
+def test_site_examples_show_both_water_and_moving_ground(plot):
+    """The website's examples that promise both (not among the 29 plots above)."""
+    levels = evidence(plot)["likelihood"]
+    assert levels["flood"]["level"] in ("medium", "high") and levels["ground"]["level"] in ("medium", "high")
+
+
 def table():
     """One line per plot: what the API answers. Run this file as a script to print it."""
     print(f"{'plot':20s} {'ha':>5s}  {'expect':18s} {'flood':8s} {'seen':>5s} {'passes':>6s} {'flooded':>7s} "
@@ -183,4 +195,4 @@ def table():
 
 
 if __name__ == "__main__":
-    table() if layers_ready() else print("needs hand.tif, ground.tif, worldcover.tif, location.json and a flood_gfm.tif covering 2024; see the docstring")
+    table() if layers_ready() else print("needs hand.tif, ground.tif, worldcover.tif, slope.tif, location.json and a flood_gfm.tif covering 2024; see the docstring")

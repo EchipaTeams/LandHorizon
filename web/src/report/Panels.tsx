@@ -11,15 +11,15 @@ export type Sample = { name: string; note: string; expect: string; area_ha: numb
 // rising 8-10px out of a slight blur. CSS only, a handful of blocks a view (never one per card), and it plays once each time
 // the view opens; reduced motion shows the final state
 
-// The backend's test plots, grouped by what the team expects to see (the "expect" field of plots.geojson)
+// public/sample-plots.geojson, grouped by its "expect" field: places that show a clear answer. The API's own 29 test plots
+// (data/sample/plots.geojson) also hold known false alarms and edge cases, which are for tests, not for visitors
 const GROUPS: [string, string][] = [
+  ['flood_and_ground', 'Water seen and ground moving'],
   ['flood_sept_2024', 'Flooded in Sept 2024'],
   ['never_flooded', 'No water seen (control)'],
   ['unknown', 'High ground: the flood answer is Unknown'],
-  ['spring_false_alarm', 'Farmland with a spring false alarm'],
-  ['measured_flood', 'Water seen on several dates (some may be false alarms)'],
   ['permanent_water', 'Lake and river: permanent water, flood unknown'],
-  ['probe', 'Edge cases: partly seen, or next to water'],
+  ['probe', 'Only partly seen by the satellites'],
 ]
 
 export function Samples({ samples, onPick, onBack }: { samples: Sample[]; onPick: (plot: Polygon) => void; onBack: () => void }) {
@@ -32,7 +32,7 @@ export function Samples({ samples, onPick, onBack }: { samples: Sample[]; onPick
     <>
       <BackLink onClick={onBack} />
       <h1 className="lh-in mt-3 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">Example plots</h1>
-      <p style={at(80, 8)} className="lh-in mt-3 text-ink-soft">Real plots around Galați that our data team checks its results on, grouped by what they show. Click one to check it.</p>
+      <p style={at(80, 8)} className="lh-in mt-3 text-ink-soft">Places around Galați, grouped by what the satellite records show. Click one to check it.</p>
       {groups.filter(([, list]) => list.length > 0).map(([label, list], k) => (
         <section key={label} style={at(150 + k * 50, 10)} className="lh-in mt-6">
           <h2 className="font-sans text-[0.9375rem] font-medium tracking-normal text-ink-soft">{label}</h2>

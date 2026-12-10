@@ -32,6 +32,7 @@ RAW = {
         node(13, 45.35, 28.40, place="town", name="Reni", population="19488"),  # across the Danube: settlement only
         # The query's second block: the cities and towns inside Romania, as bare ids
         {"type": "node", "id": 1}, {"type": "node", "id": 3}, {"type": "node", "id": 12},
+        {"type": "way", "id": 7},  # and its third: the power lines inside Romania
     ],
 }
 
@@ -140,6 +141,17 @@ def test_a_failed_overpass_answer_is_never_saved(tmp_path, monkeypatch, answer):
     with pytest.raises(SystemExit):
         location.download()
     assert not location.RAW.exists()
+
+
+def test_only_high_voltage_lines_inside_romania():
+    points = [(45.30, 27.9), (45.31, 28.0)]
+    lines = {1: "110000", 2: "20000", 3: "110000;20000", 4: None, 5: "110000", 6: "0"}
+    elements = [way(i, points, power="line", name=str(i), **({"voltage": v} if v else {})) for i, v in lines.items()]
+    inside = [{"type": "way", "id": i} for i in (1, 2, 3, 4, 6)]  # 5 is across the border
+    names = [f["properties"]["name"] for f in location.build({"elements": elements + inside})["features"]]
+    assert names == ["1", "3", "4", "6"]
+    with pytest.raises(SystemExit):  # an old raw file: refused, never "no power line mapped"
+        location.build({"elements": elements})
 
 
 def test_the_romanian_name_comes_first():

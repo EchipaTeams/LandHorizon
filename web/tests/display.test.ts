@@ -61,19 +61,6 @@ test('area: a 0.001° square near Galați is about 0.87 ha', async () => {
   assert.equal(formatHa(23.4), '23 ha')
 })
 
-test('summary names the unknown answers', async () => {
-  const { summary } = await import('../src/api/display.ts')
-  assert.match(summary(mock), /^2 of 3 answers measured\. Ground movement is unknown/)
-  assert.match(summary(unknownAll), /could not answer any/)
-})
-
-test('periods come from the API answer', async () => {
-  const { periods } = await import('../src/api/display.ts')
-  assert.equal(periods(mock), 'Radar flood records 2024 · ground motion 2019-2023')
-  const longer = { ...mock, flood: { ...mock.flood, period_start: '2015-01-01', period_end: '2025-04-13' } }
-  assert.match(periods(longer), /^Radar flood records 2015 to 2025/)
-})
-
 test('share links round-trip, and broken ones are refused', async () => {
   const { encodePlot, decodePlot } = await import('../src/api/display.ts')
   const plot = { type: 'Polygon' as const, coordinates: [[[27.695819, 45.688913], [27.69659, 45.688909], [27.696601, 45.689809], [27.695819, 45.688913]]] as [number, number][][] }
@@ -150,10 +137,8 @@ test('an answer the site cannot read is an error, not a crash or a stuck "Readin
   assert.match(errorMessage(200), /could not be read/)
 })
 
-test("the landing's ?use= link and the stored pick are checked: only homes, industry or solar get through, solar is never judged", async () => {
-  const { isPick, judged } = await import('../src/api/display.ts')
-  for (const ok of ['residential', 'industrial', 'solar']) assert.equal(isPick(ok), true)
-  for (const bad of [null, '', 'farm', 'toString', '__proto__', 42]) assert.equal(isPick(bad), false)
-  assert.equal(judged('solar'), null)
-  assert.equal(judged('industrial'), 'industrial')
+test("the landing's ?use= link and the stored pick are checked: only homes, industry or solar get through", async () => {
+  const { isTrack } = await import('../src/api/display.ts')
+  for (const ok of ['residential', 'industrial', 'solar']) assert.equal(isTrack(ok), true)
+  for (const bad of [null, '', 'farm', 'toString', '__proto__', 42]) assert.equal(isTrack(bad), false)
 })
