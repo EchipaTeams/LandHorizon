@@ -203,7 +203,7 @@ export const MAX_HA = 100
 export const tooLarge = (ha: number) => `This plot is ${formatHa(ha)}. The largest plot we check is ${MAX_HA} ha: zoom in and draw just your plot.`
 
 /** One plain line before the cards: what was measured, what wasn't */
-/** The report's three satellite answers, in the order every view shows them (shelves, step 3, My reports, PDF) */
+/** The report's three satellite answers, in the order every view shows them (menu, step 3, My reports, PDF) */
 export const ANSWERS = [
   // question: what the buyer asks, the card's title on screen; title: the PDF's plainer heading
   { id: 'flood', title: 'Flood history', question: 'Has it flooded?', short: 'Flood', of: flood },

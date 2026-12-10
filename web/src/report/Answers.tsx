@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowDown, ArrowLeft, ArrowUpRight, CaretDown, MagnifyingGlass, Waves } from '@phosphor-icons/react'
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { ArrowDown, ArrowLeft, ArrowUpRight, MagnifyingGlass, Waves } from '@phosphor-icons/react'
 import {
   ANSWERS, day, floodGrid, formatHa, formatKm, groundNote, heightGain, locationShort, locationVerdict, meaning, noSimilar, SIMILAR_INTRO,
   SIMILAR_MAX_HA, squareAnswers, statusOf, TRACKS, upper, verdict, VERDICT_LABEL, type Answer, type AnswerId, type Evidence, type Location,
@@ -17,7 +17,8 @@ import { at, card, outlineBtn, longDate } from './ui'
 export const DISCLAIMER =
   "Informational demo, not professional advice, no guarantee. Not flagged doesn't mean safe. Check with the authorities or an expert before buying or building."
 
-/** A finished check: the buyer's questions answered in one line each, then a card per question with its detail folded */
+/** A finished check: a menu of the buyer's questions (a bookmark tab each), and the chosen question's
+ *  whole answer under the menu. Flood shows first; nothing needs pressing to read an answer. */
 export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, onDraw, similar, browsing }: {
   report: Report
   saved: boolean
@@ -33,6 +34,22 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
   browsing?: Browsing
 }) {
   const d = report.data
+  // While the flood map plays: the date on the map, so the calendar can ring its month
+  const current = floods.at === 'on' ? floods.map.floods.features[floods.index].properties.date : undefined
+  const stops: Stop[] = ANSWERS.map(({ id, short, question, of }) => {
+    const a = of(d)
+    return {
+      id,
+      short,
+      q: question,
+      answer: a.status === 'unknown' ? 'Not measured here' : a.value,
+      status: statusOf(id, d, a),
+      extra: id === 'flood' && <FloodStrip d={d} floods={floods} onToggle={onFloods} />,
+      body: <AnswerBody a={a} visual={<AnswerVisual id={id} d={d} current={current} />} full />,
+    }
+  })
+  // Reports saved before 6 Dec 2026 have no location
+  if (d.location) stops.push(locationStop(d.location, use))
   return (
     <section aria-label="Report">
       {hint}
@@ -66,20 +83,7 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
       <h1 className="mt-2 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">What the satellites saw</h1>
       </div>
 
-      {/* Every question, answered in a line; press one and its detail opens under it like a shelf */}
-      <ul className="mt-5 space-y-2.5">
-        {ANSWERS.map(({ id, question, of }, i) => {
-          const a = of(d)
-          return (
-            <Shelf key={id} id={id} q={question} answer={a.status === 'unknown' ? 'Not measured here' : a.value} status={statusOf(id, d, a)} delay={80 + i * 50}
-              extra={id === 'flood' && <FloodStrip d={d} floods={floods} onToggle={onFloods} />}>
-              <AnswerBody a={a} visual={<AnswerVisual id={id} d={d} />} />
-            </Shelf>
-          )
-        })}
-        {/* Reports saved before 6 Dec 2026 have no location */}
-        {d.location && <LocationShelf loc={d.location} use={use} />}
-      </ul>
+      <Sections stops={stops} />
       {d.likelihood && <LikelihoodCard l={d.likelihood} />}
       <Meaning d={d} />
       {similar && <SimilarPlots report={report} {...similar} />}
@@ -140,54 +144,84 @@ function LikelihoodCard({ l }: { l: NonNullable<Evidence['likelihood']> }) {
   )
 }
 
-function LocationShelf({ loc, use }: { loc: Location; use: Use }) {
+function locationStop(loc: Location, use: Use): Stop {
   const rules = use.track ? use.limits[use.track] : []
-  return (
-    <Shelf
-      id="location"
-      q={use.track ? `Is the location right for ${TRACKS[use.track].toLowerCase()}?` : 'Is the location right?'}
-      answer={locationShort(loc, use.track, rules)}
-      status={use.track && locationVerdict(loc, use.track, rules).status}
-      delay={230}
-    >
-      <LocationBody loc={loc} {...use} />
-    </Shelf>
-  )
+  return {
+    id: 'location',
+    short: 'Location',
+    q: use.track ? `Is the location right for ${TRACKS[use.track].toLowerCase()}?` : 'Is the location right?',
+    answer: locationShort(loc, use.track, rules),
+    status: use.track ? locationVerdict(loc, use.track, rules).status : null,
+    body: <LocationBody loc={loc} {...use} />,
+  }
 }
 
-/** A question that opens like a shelf: the row is the button, the detail slides down under it (grid rows 0fr → 1fr,
- *  the Audience cards' trick, so no height is measured). Each opening remounts the detail, so its chart plays again.
- *  CSS only, "Report shelves" in styles.css; reduced motion opens at once. */
-function Shelf({ id, q, answer, status, delay, extra, children }: { id: string; q: string; answer: string; status: Status | null; delay: number; extra?: ReactNode; children: ReactNode }) {
-  const [open, setOpen] = useState(false)
-  const [opened, setOpened] = useState(0)
+type Stop = { id: string; short: string; q: string; answer: string; status: Status | null; extra?: ReactNode; body: ReactNode }
+
+/** The report's menu, as bookmarks: a tab per question, named only (the verdict is in the card's header). Tabs not
+ *  chosen float above the card as small bubbles (same rounding all round); the chosen one drops onto the card and is
+ *  one piece with it (same paper, the card's border stops where the tab is), flaring outward at its foot (".lh-tab-on"
+ *  in styles.css). The row is inset so the card keeps its rounded top corners, and the gap between tabs equals the
+ *  flare's width, so nothing overlaps. Sticks to the top of the panel while the answer scrolls. Arrow keys, Home and
+ *  End move between tabs. */
+function Sections({ stops }: { stops: Stop[] }) {
+  const [id, setId] = useState(stops[0].id)
+  const tabs = useRef<(HTMLButtonElement | null)[]>([])
+  const i = Math.max(0, stops.findIndex((s) => s.id === id))
+  const cur = stops[i]
+  const n = stops.length
+  const go = (to: number) => {
+    setId(stops[to].id)
+    tabs.current[to]?.focus()
+  }
+  const onKey = (e: KeyboardEvent) => {
+    const to = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    go(to)
+  }
+  // One box around tabs and card: the tabs stick only while their card is in view, not over the sections below it
   return (
-    <li id={`answer-${id}`} style={at(delay, 8)} className={`${card} lh-in !p-0`}>
-      <h2 className="font-sans text-[1rem] font-medium tracking-normal">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={`shelf-${id}`}
-          onClick={() => (open ? setOpen(false) : (setOpen(true), setOpened((n) => n + 1)))}
-          className="flex w-full cursor-pointer items-center gap-4 rounded-[4px] px-4 py-3.5 text-left hover:bg-lime/15"
-        >
-          <span className="min-w-0 flex-1">
-            <span className="block text-[0.8125rem] font-normal text-ink-mute">{q}</span>
-            <span className={`mt-0.5 block text-[1.0625rem] leading-snug ${status === 'incomplete' ? 'text-ink-soft' : ''}`}>
-              <Rolling text={answer} delay={delay + 120} />
-            </span>
-          </span>
-          {status && <StatusChip status={status} />}
-          <CaretDown weight="bold" aria-hidden="true" className={`size-4 shrink-0 text-green-mid transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
-        </button>
-      </h2>
-      {extra}
-      <div id={`shelf-${id}`} role="region" aria-label={q} inert={!open} className={`lh-shelf grid ${open ? 'is-open' : ''}`}>
-        <div className="min-h-0 overflow-hidden">
-          <div key={opened} className="lh-shelf-body border-t border-forest/10 px-4 pb-4 pt-1">{children}</div>
+    <div>
+      <div role="tablist" aria-label="Report sections" onKeyDown={onKey} className="sticky -top-4 z-10 -mx-2 mt-4 grid items-end justify-center gap-3 bg-cream px-[calc(0.5rem+22px)] pt-1.5" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 5rem))` }}>
+        {stops.map((s, k) => {
+          const on = k === i
+          return (
+            <button
+              key={s.id}
+              ref={(el) => { tabs.current[k] = el }}
+              type="button"
+              role="tab"
+              id={`tab-${s.id}`}
+              aria-selected={on}
+              aria-controls={`answer-${s.id}`}
+              tabIndex={on ? 0 : -1}
+              onClick={() => setId(s.id)}
+              className={`relative flex cursor-pointer items-center justify-center border border-forest/15 px-1.5 text-[0.875rem] leading-tight motion-safe:transition-colors ${on ? 'lh-tab-on z-10 -mb-px h-[37px] rounded-t-[14px] border-b-0 bg-paper pb-px font-semibold text-forest' : 'mb-1 h-[30px] rounded-[14px] bg-cream-soft font-medium text-ink-soft hover:bg-paper/60'}`}
+            >
+              {s.short}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Remounted on every switch: the card fades in and its numbers and charts play again */}
+      <div key={cur.id} role="tabpanel" id={`answer-${cur.id}`} aria-labelledby={`tab-${cur.id}`} className="lh-swap">
+        <div className={`rounded-[14px] border border-forest/15 bg-paper text-forest shadow-[0_24px_48px_-28px_rgba(4,20,15,0.7)]`}>
+          <div className="flex items-center gap-4 px-4 py-3.5">
+            <h2 className="min-w-0 flex-1 font-sans text-[1rem] font-medium tracking-normal">
+              <span className="block text-[0.8125rem] font-normal text-ink-mute">{cur.q}</span>
+              <span className={`mt-0.5 block text-[1.0625rem] leading-snug ${cur.status === 'incomplete' ? 'text-ink-soft' : ''}`}>
+                <Rolling text={cur.answer} delay={80} />
+              </span>
+            </h2>
+            {cur.status && <StatusChip status={cur.status} />}
+          </div>
+          {cur.extra}
+          <div className="border-t border-forest/10 px-4 pb-4 pt-1">{cur.body}</div>
         </div>
       </div>
-    </li>
+    </div>
   )
 }
 
@@ -243,8 +277,8 @@ export function AnswerCard({ title, a, status, visual }: { title: string; a: Ans
 }
 
 /** Each answer's chart, as on the landing's "Four answers": flood months, the height cross-section, the movement line */
-export function AnswerVisual({ id, d }: { id: AnswerId; d: Evidence }) {
-  if (id === 'flood') return d.flood.status === 'measured' && d.flood.flooded_fraction != null ? <FloodGrid rows={floodGrid(d.flood)} /> : null
+export function AnswerVisual({ id, d, current }: { id: AnswerId; d: Evidence; current?: string }) {
+  if (id === 'flood') return d.flood.status === 'measured' && d.flood.flooded_fraction != null ? <FloodGrid rows={floodGrid(d.flood)} current={current} /> : null
   if (id === 'height') return d.terrain.status === 'measured' && d.terrain.hand_m != null ? <HeightChart m={d.terrain.hand_m} /> : null
   return d.ground.status === 'measured' ? <GroundChart rate={d.ground.velocity_mm_yr} release={d.ground.release} /> : null
 }
@@ -281,10 +315,14 @@ const dayMonth = (iso: string) => day(iso).replace(/ \d{4}$/, '')
 const hatch = 'bg-[repeating-linear-gradient(135deg,rgba(13,46,35,0.16)_0_1px,transparent_1px_4px)]'
 
 /** The landing's "Four answers" flood grid, fed by the real answer: a row per year, a cell per month, blue = water seen.
- *  Hover a blue month for its dates; the PDF lists them under the grid. Cells pop in with CSS ("Flood grid" in styles.css). */
-function FloodGrid({ rows }: { rows: ReturnType<typeof floodGrid> }) {
+ *  Hover a blue month for its dates; the PDF lists them under the grid. Cells pop in with CSS ("Flood grid" in styles.css).
+ *  While the flood map plays (current = the date on the map): that month is ringed, with its year and month letter in
+ *  bold, so the calendar follows the map. The other flood months stay as they are. */
+function FloodGrid({ rows, current }: { rows: ReturnType<typeof floodGrid>; current?: string }) {
   const wet = rows.flatMap((r) => r.months.flatMap((m) => m.dates))
   const outside = rows.some((r) => r.months.some((m) => m.state === 'none'))
+  const [curYear, curMonth] = current ? [Number(current.slice(0, 4)), Number(current.slice(5, 7)) - 1] : [-1, -1]
+  const bold = 'font-semibold text-forest'
   return (
     <div className="lh-flood mt-4">
       <div
@@ -293,18 +331,23 @@ function FloodGrid({ rows }: { rows: ReturnType<typeof floodGrid> }) {
         className="grid grid-cols-[2.5rem_repeat(12,minmax(0,1fr))] gap-1 text-[0.6875rem] text-ink-mute print:gap-[3px] print:text-[0.5625rem]"
       >
         <span />
-        {MONTHS.map((m, i) => <span key={i} className="text-center">{m}</span>)}
+        {MONTHS.map((m, i) => <span key={i} className={`text-center transition-colors ${i === curMonth ? bold : ''}`}>{m}</span>)}
         {rows.map((r, i) => (
           <Fragment key={r.year}>
-            <span className="tabular self-center">{r.year}</span>
-            {r.months.map((m, j) => (
-              <span
-                key={j}
-                title={m.dates.map(day).join(', ') || undefined}
-                style={{ '--d': i * 12 + j } as CSSProperties}
-                className={`flood-cell aspect-square rounded-[1px] print:aspect-auto print:h-[6px] ${m.state === 'wet' ? 'flood-wet bg-water-deep' : m.state === 'clear' ? 'bg-cream-soft' : hatch}`}
-              />
-            ))}
+            <span className={`tabular self-center transition-colors ${r.year === curYear ? bold : ''}`}>{r.year}</span>
+            {r.months.map((m, j) => {
+              const now = current !== undefined && m.dates.includes(current)
+              return (
+                <span
+                  key={j}
+                  title={m.dates.map(day).join(', ') || undefined}
+                  style={{ '--d': i * 12 + j } as CSSProperties}
+                  className={`flood-cell aspect-square rounded-[1px] transition-shadow print:aspect-auto print:h-[6px] ${
+                    m.state === 'wet' ? 'flood-wet bg-water-deep' : m.state === 'clear' ? 'bg-cream-soft' : hatch
+                  } ${now ? 'relative z-[1] shadow-[0_0_0_2px_var(--color-paper),0_0_0_4px_var(--color-forest)]' : ''}`}
+                />
+              )
+            })}
           </Fragment>
         ))}
       </div>
@@ -312,6 +355,7 @@ function FloodGrid({ rows }: { rows: ReturnType<typeof floodGrid> }) {
         <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-[1px] bg-water-deep" aria-hidden="true" />Flood date (water on 5% or more in one pass)</span>
         <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-[1px] bg-cream-soft" aria-hidden="true" />No flood date</span>
         {outside && <span className="inline-flex items-center gap-2"><span className={`size-2.5 rounded-[1px] ${hatch}`} aria-hidden="true" />No data</span>}
+        {current && <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-[1px] bg-water-deep shadow-[0_0_0_1.5px_var(--color-paper),0_0_0_3px_var(--color-forest)]" aria-hidden="true" />On the map now</span>}
       </p>
       {/* Paper has no hover: the exact dates, year by year */}
       {wet.length > 0 && rows.length > 1 && (

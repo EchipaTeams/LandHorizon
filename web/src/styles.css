@@ -1013,51 +1013,45 @@
 .lh-limit:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--color-paper), 0 0 0 4px var(--color-green-mid); }
 .lh-limit:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--color-paper), 0 0 0 4px var(--color-green-mid); }
 
-/* Report shelves (src/report/Answers.tsx): a question opens its detail under it. Grid rows 0fr → 1fr animates to the
-   content's own height with no measuring (the Audience cards' trick); the detail drops 6px into place as it fades in,
-   and on close it lifts and fades with the same curve, so a fast second press retargets instead of restarting. */
-.lh-shelf {
-  grid-template-rows: 0fr;
+/* Report menu (src/report/Answers.tsx): the chosen tab flares outward at its foot so it grows out of the card like a
+   bookmark. Each flare is a 13px square (12px of curve + the tab's own 1px side border, which it paints over so no
+   line runs down the foot): a quarter circle of 12.5px radius in the card's border colour (opaque, so it does not darken where it overlaps the card's own border), paper outside it. The circle
+   is centred on the square's top outer corner, so the stroke meets the tab's side border in its own pixel column and
+   lands on the card's top border in its own pixel row, with no jog at either end. The 12px gap between tabs is the
+   flare's width, so nothing overlaps. */
+.lh-tab-on::before,
+.lh-tab-on::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 13px;
+  height: 13px;
+  pointer-events: none;
 }
-.lh-shelf.is-open {
-  grid-template-rows: 1fr;
+.lh-tab-on::before {
+  left: -13px;
+  background: radial-gradient(circle at 0 0, transparent 12px, rgb(215 218 211) 12px 13px, var(--color-paper) 13px);
 }
-.lh-shelf-body {
-  opacity: 0;
-  translate: 0 -6px;
+.lh-tab-on::after {
+  right: -13px;
+  background: radial-gradient(circle at 100% 0, transparent 12px, rgb(215 218 211) 12px 13px, var(--color-paper) 13px);
 }
-.lh-shelf.is-open .lh-shelf-body {
-  opacity: 1;
-  translate: 0 0;
-}
+
+/* Report menu (src/report/Answers.tsx): the chosen section's card fades in, in place (it must not move: the tab above is
+   joined to it). Reduced motion swaps at once. */
 @media (prefers-reduced-motion: no-preference) {
-  .lh-shelf {
-    transition: grid-template-rows 280ms var(--ease-out-expo);
-  }
-  .lh-shelf-body {
-    transition:
-      opacity 220ms var(--ease-out-expo),
-      translate 280ms var(--ease-out-expo);
-  }
-  .lh-shelf.is-open .lh-shelf-body {
-    transition-delay: 40ms;
-  }
-  @starting-style {
-    .lh-shelf.is-open .lh-shelf-body {
-      opacity: 0;
-      translate: 0 -6px;
-    }
+  .lh-swap {
+    animation: lh-swap 280ms var(--ease-out-expo) both;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .lh-shelf-body {
-    translate: none;
-    transition: opacity 150ms ease-out;
+@keyframes lh-swap {
+  from {
+    opacity: 0;
   }
 }
 
 /* Location rulers: each distance dot travels out from the plot (the ruler's left end) to where the place is, one row
-   after another, when the shelf opens (it remounts, so this plays on every opening). Three dots: left is fine here. */
+   after another, when its section opens (it remounts, so this plays on every opening). Three dots: left is fine here. */
 @media (prefers-reduced-motion: no-preference) {
   .lh-dot {
     animation: lh-dot 700ms var(--ease-out-expo) var(--d, 0ms) both;

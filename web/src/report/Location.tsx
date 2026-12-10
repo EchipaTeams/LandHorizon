@@ -28,8 +28,8 @@ export function TrackSwitch({ track, onTrack, small = false }: { track: Track | 
   )
 }
 
-/** The location shelf's detail: the picked track's limits as rulers the user can move, the rest folded below.
- *  The question, the short answer and the verdict sit on the shelf's row (Answers.tsx) */
+/** The location section's detail: the picked track's limits as rulers the user can move, the rest folded below.
+ *  The question, the short answer and the verdict sit above it (Answers.tsx) */
 export function LocationBody({ loc, track, limits, onTrack, onLimits }: {
   loc: Location
   track: Track | null
@@ -50,7 +50,7 @@ export function LocationBody({ loc, track, limits, onTrack, onLimits }: {
         <span className="text-[0.875rem] text-ink-soft">What will you build?</span>
         <TrackSwitch track={track} onTrack={onTrack} />
       </div>
-      {/* Only a flag or a gap gets words: "All limits met" is already on the shelf's row, and the rulers show it */}
+      {/* Only a flag or a gap gets words: "All limits met" is already in the menu and the card's header, and the rulers show it */}
       {(!v || v.status !== 'not_flagged') && (
         <ul className="mt-3 space-y-1 text-[0.9375rem] leading-snug text-forest">
           {!v ? <li>Pick one to see if this place fits it.</li> : v.reasons.map((r) => <li key={r}>{upper(r)}.</li>)}
