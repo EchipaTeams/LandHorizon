@@ -25,6 +25,9 @@ BUFFER_KM = 50  # = SEARCH_KM in api/main.py; every plot in the AOI is under 39 
 # A place=city|town inside Romania with at least this population tag is a "town" (lead, 5 Dec): Reni, Izmail or
 # Cahul are across the Danube or the Prut. Villages across the border still count as settlements: homes are homes.
 TOWN_MIN_POP = 10_000
+# Only lines inside Romania, and not those tagged under 110 kV: a plot here can't connect to a line across the Prut or
+# the Danube, and the 20 kV lines most small parks connect to are almost unmapped in Romania. An untagged line stays.
+HIGH_VOLTAGE = 110_000
 URL = "https://overpass-api.de/api/interpreter"
 CRS = "EPSG:3035"
 RAW = flood_common.ROOT / "data" / "raw" / "osm_location.json"
@@ -45,7 +48,9 @@ QUERY = """[out:json][timeout:180];
 out geom;
 area["ISO3166-1"="RO"][admin_level=2]->.ro;
 node["place"~"^(city|town)$"](area.ro)({b});
-out ids;"""  # the second block: ids only (no coordinates) of the cities and towns inside Romania
+out ids;
+way["power"="line"](area.ro)({b});
+out ids;"""  # the last two: ids only (no coordinates) of the cities and towns, and the power lines, inside Romania
 
 
 def bbox() -> tuple[float, float, float, float]:
@@ -81,6 +86,12 @@ def population(tag) -> int | None:
     return None
 
 
+def high_voltage(tag) -> bool:
+    """False only when every voltage tagged ("20000", "110000;20000") is under HIGH_VOLTAGE; no readable tag is True."""
+    volts = [int(v) for v in re.findall(r"[0-9]+", tag or "")]
+    return not any(volts) or max(volts) >= HIGH_VOLTAGE  # "0" is OSM for a line out of use or unknown
+
+
 def build(raw: dict) -> dict:
     """The GeoJSON FeatureCollection (EPSG:3035) for an Overpass answer."""
     features = []
@@ -97,9 +108,13 @@ def build(raw: dict) -> dict:
                          "properties": {"kind": kind, "name": tags.get("name:ro") or tags.get("name"),
                                         "population": pop}})
 
-    # The query's second block lists the Romanian cities and towns as bare ids: a node without coordinates.
+    # The query's last blocks list the Romanian cities, towns and power lines as bare ids, without coordinates.
     elements = raw.get("elements", [])
     in_romania = {el["id"] for el in elements if el["type"] == "node" and "lat" not in el}
+    ro_lines = {el["id"] for el in elements if el["type"] == "way" and "geometry" not in el}
+    # A raw file from before 10 Dec 2026 has no such ids: every line would be dropped and read as "none mapped".
+    if not ro_lines and any(el.get("tags", {}).get("power") == "line" for el in elements):
+        raise SystemExit("the raw file doesn't say which power lines are in Romania; run with --download")
     for el in elements:
         if el["type"] == "node" and "lat" not in el:
             continue
@@ -123,13 +138,14 @@ def build(raw: dict) -> dict:
         elif el["type"] == "node" and tags.get("railway") in ("station", "halt"):
             add("station", "Point", point, tags)
         elif el["type"] == "way" and tags.get("power") == "line":
-            add("power_line", "LineString", line, tags)
+            if el["id"] in ro_lines and high_voltage(tags.get("voltage")):
+                add("power_line", "LineString", line, tags)
         elif tags.get("shop") in ("supermarket", "convenience") or tags.get("amenity") == "marketplace":
             add("food", "Point", point, tags)  # a way is its vertex mean
 
     stamp = raw.get("osm3s", {}).get("timestamp_osm_base")  # every real Overpass answer has it
     return {"type": "FeatureCollection", "osm_date": stamp[:10] if stamp else None,
-            "buffer_km": BUFFER_KM, "crs": CRS, "features": features}
+            "buffer_km": BUFFER_KM, "crs": CRS, "min_line_volts": HIGH_VOLTAGE, "features": features}
 
 
 def main():

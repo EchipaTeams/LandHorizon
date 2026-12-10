@@ -47,7 +47,7 @@ def point(kind, name, east=0.0, north=0.0):
 
 def write_location(path, features, **top):
     path.write_text(json.dumps({"type": "FeatureCollection", "osm_date": "2026-12-01", "buffer_km": 50,
-                                "crs": "EPSG:3035", "features": features, **top}))
+                                "crs": "EPSG:3035", "min_line_volts": 110_000, "features": features, **top}))
     return path
 
 
@@ -61,6 +61,14 @@ LOCATION = [
                                                                metres(28.0015, 45.4015, 8000, 1000)]}),
     point("power_line", "far", east=60000), point("food", None, east=4000),
 ]
+
+
+def write_slope(path, east, north):
+    """A slope layer on GRID (% rise to the east and to the north), with no data on the right half."""
+    bands = np.stack([east, north]).astype("float32")
+    bands[:, :, 5:] = np.nan
+    with rasterio.open(path, "w", count=2, dtype="float32", nodata=float("nan"), **GRID) as dst:
+        dst.write(bands)
 
 
 @pytest.fixture
@@ -98,6 +106,10 @@ def layers(tmp_path, monkeypatch):
     with rasterio.open(tmp_path / "worldcover.tif", "w", count=1, dtype="uint8", nodata=0, **GRID) as dst:
         dst.write(cover, 1)
 
+    # Slope: the left half rises 3 % to the north (so it faces south), the right half has no data.
+    write_slope(tmp_path / "slope.tif", np.full((10, 10), 0.0), np.full((10, 10), 3.0))
+
+    monkeypatch.setattr(main, "SLOPE_PATH", tmp_path / "slope.tif")
     monkeypatch.setattr(main, "GROUND_PATH", tmp_path / "ground.tif")
     monkeypatch.setattr(main, "WORLDCOVER_PATH", tmp_path / "worldcover.tif")
     monkeypatch.setattr(main, "HAND_PATH", tmp_path / "hand.tif")
@@ -405,7 +417,11 @@ def test_location_layer_problems_are_503(layers, monkeypatch):
     # A truncated download or a file of another shape: 503 with the rebuild hint, never a 500.
     (layers / "cut.json").write_text('{"type": "FeatureCollection", "feat')
     (layers / "other.json").write_text('{"type": "FeatureCollection", "features": []}')
-    for name in ("cut.json", "other.json"):
+    # Built before the solar track: its power lines include foreign and 20 kV ones, which must not read as high-voltage.
+    old = json.loads(write_location(layers / "old.json", LOCATION).read_text())
+    del old["min_line_volts"]
+    (layers / "old.json").write_text(json.dumps(old))
+    for name in ("cut.json", "other.json", "old.json"):
         monkeypatch.setattr(main, "LOCATION_PATH", layers / name)
         r = client.post("/evidence", json=LEFT)
         assert r.status_code == 503 and "pipeline/location.py" in r.text
@@ -422,7 +438,7 @@ def test_location_file_without_features_is_all_none(layers, monkeypatch):
     monkeypatch.setattr(main, "LOCATION_PATH", write_location(layers / "empty.json", [], osm_date=None))
     loc = client.post("/evidence", json=LEFT).json()["location"]
     assert loc["osm_date"] is None and all(n["distance_km"] is None for n in loc["nearest"])
-    assert loc["residential"]["status"] == loc["industrial"]["status"] == "incomplete"
+    assert loc["residential"]["status"] == loc["industrial"]["status"] == loc["solar"]["status"] == "incomplete"
 
 
 def near_list(**km):
@@ -460,11 +476,79 @@ def test_judge_industrial():
     assert main.judge_industrial(near_list(settlement=0.1, main_road=1.0)).status == "incomplete"
 
 
+def test_judge_solar_location():
+    ok = main.judge_solar_location(near_list(power_line=5.0, main_road=5.0))  # the limits themselves are fine
+    assert ok.status == "not_flagged" and "high-voltage line" in ok.reasons[0]
+    far = main.judge_solar_location(near_list(power_line=5.1, main_road=1.0))
+    assert far.status == "flagged" and len(far.reasons) == 1 and "over 5 km" in far.reasons[0]
+    assert main.judge_solar_location(near_list(main_road=1.0)).status == "incomplete"  # no line mapped is not "near"
+
+
+def solar(plot=LEFT):
+    return client.post("/evidence", json=plot).json()["solar"]
+
+
+def test_solar_slope(layers, monkeypatch):
+    s = solar()
+    assert s["slope"] == {"status": "measured", "median_pct": 3.0, "steep_pct": 3.0, "facing": "S"}
+    assert s["verdict"]["status"] == "not_flagged" and len(s["verdict"]["reasons"]) == 2  # slope and size, both fine
+    # No data is unknown, never flat, and never "not flagged".
+    none = solar(RIGHT)
+    assert none["slope"] == {"status": "unknown", "median_pct": None, "steep_pct": None, "facing": None}
+    assert none["verdict"]["status"] == "incomplete"
+    assert solar(square(28.0042, 45.4012, d=0.0026))["slope"]["status"] == "unknown"  # data on 1 of 3 columns
+    assert solar(square(28.0032, 45.4012, d=0.0026))["slope"]["status"] == "measured"  # on 2 of 3
+
+    monkeypatch.setattr(main, "SLOPE_PATH", layers / "missing.tif")
+    r = client.post("/evidence", json=LEFT)
+    assert r.status_code == 503 and "pipeline/slope.py" in r.text
+
+
+@pytest.mark.parametrize("east, north, facing", [(0, -3, "N"), (-3, -3, "NE"), (-3, 0, "E"), (-3, 3, "SE"), (0, 3, "S"),
+                                                 (3, 3, "SW"), (3, 0, "W"), (3, -3, "NW"), (1, 1, None), (0, 0, None)])
+def test_solar_facing_is_downhill(layers, east, north, facing):
+    write_slope(layers / "slope.tif", np.full((10, 10), east), np.full((10, 10), north))
+    assert solar()["slope"]["facing"] == facing
+
+
+def test_solar_steep_part_and_mixed_directions(layers):
+    # The 5x5 px plot: one row of five slopes 20 %, the rest is flat. The median hides it, the steepest tenth doesn't.
+    north = np.zeros((10, 10))
+    north[7] = 20
+    write_slope(layers / "slope.tif", np.zeros((10, 10)), north)
+    s = solar(square(28.0002, 45.4002, d=0.0045))
+    assert (s["slope"]["median_pct"], s["slope"]["steep_pct"], s["verdict"]["status"]) == (0.0, 20.0, "flagged")
+    assert len(s["verdict"]["reasons"]) == 1 and "20% or more, over 10%" in s["verdict"]["reasons"][0]
+    # A ridge falls both ways: sloping, but it faces no one direction.
+    north = np.full((10, 10), 5.0)
+    north[[5, 6]] = -5
+    north[7] = 0
+    write_slope(layers / "slope.tif", np.zeros((10, 10)), north)
+    ridge = solar(square(28.0002, 45.4002, d=0.0045))["slope"]
+    assert (ridge["median_pct"], ridge["facing"]) == (5.0, None)
+
+
+def test_judge_solar():
+    def judged(steep, area, water=0.0):
+        return main.judge_solar(main.Slope(status="measured", median_pct=1.0, steep_pct=steep, facing=None), area, water)
+    assert judged(10.0, 50.0).verdict.status == "not_flagged"  # the limits themselves are fine
+    assert judged(10.1, 50.0).verdict.status == judged(10.0, 50.01).verdict.status == "flagged"
+    assert len(judged(10.1, 50.01).verdict.reasons) == 2
+    assert judged(1.0, 8.0).capacity_mwp == (4.0, 8.0)
+    # The elevation model is flat on water: a lake must not read as good land.
+    assert judged(0.0, 8.0, 0.05).verdict.status == "not_flagged"
+    lake = judged(0.0, 8.0, 0.6).verdict
+    assert lake.status == "flagged" and lake.reasons == ["60.0% of the plot is a lake or river, over 5%"]
+    # An unknown slope stays incomplete even when the size is already over.
+    gone = main.Slope(status="unknown", median_pct=None, steep_pct=None, facing=None)
+    assert main.judge_solar(gone, 60.0, 0.0).verdict.status == "incomplete"
+
+
 def test_location_is_not_part_of_overall(layers):
     e = client.post("/evidence", json=LEFT).json()
     # Town 2 km, road 0, food 4 km, village 1 km: both tracks clear, while overall is flagged by flood and terrain.
     assert (e["location"]["residential"]["status"], e["location"]["industrial"]["status"]) == ("not_flagged",) * 2
-    assert e["overall"]["status"] == "flagged" and "location" not in e["overall"]
+    assert e["overall"]["status"] == "flagged" and "location" not in e["overall"] and "solar" not in e["overall"]
 
 
 def test_overall(layers):

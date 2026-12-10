@@ -265,7 +265,13 @@ const isLikelihood = (l: unknown) => obj(l) && isLevel(l.flood) && isLevel(l.gro
 const isNearest = (n: unknown) =>
   obj(n) && typeof n.kind === 'string' && Object.hasOwn(KIND, n.kind) && (n.name === null || typeof n.name === 'string') && (n.distance_km === null || num(n.distance_km))
 const isLocation = (l: unknown) =>
-  obj(l) && num(l.search_km) && Array.isArray(l.nearest) && l.nearest.every(isNearest) && isVerdict(l.residential) && isVerdict(l.industrial)
+  obj(l) && num(l.search_km) && Array.isArray(l.nearest) && l.nearest.every(isNearest) && isVerdict(l.residential) && isVerdict(l.industrial) && (l.solar === undefined || isVerdict(l.solar))
+
+const pctOrNull = (x: unknown) => x === null || num(x)
+const isSolar = (s: unknown) =>
+  obj(s) && isVerdict(s.verdict) && Array.isArray(s.capacity_mwp) && s.capacity_mwp.length === 2 && s.capacity_mwp.every(num) &&
+  obj(s.slope) && status(s.slope) && pctOrNull(s.slope.median_pct) && pctOrNull(s.slope.steep_pct) &&
+  (s.slope.facing === null || (typeof s.slope.facing === 'string' && Object.hasOwn(FACING, s.slope.facing)))
 
 export function isEvidence(x: unknown): x is Evidence {
   if (!obj(x) || !obj(x.plot) || !obj(x.flood) || !obj(x.ground) || !obj(x.terrain)) return false
@@ -289,7 +295,8 @@ export function isEvidence(x: unknown): x is Evidence {
     (f.water_fraction === undefined || num(f.water_fraction)) &&
     (x.overall === undefined || isOverall(x.overall)) &&
     (x.location === undefined || isLocation(x.location)) && // reports saved before 6 Dec 2026 have no location
-    (x.likelihood === undefined || isLikelihood(x.likelihood)) // and those saved before 10 Dec 2026 have no likelihood
+    (x.likelihood === undefined || isLikelihood(x.likelihood)) && // and those saved before 10 Dec 2026 have no likelihood
+    (x.solar === undefined || isSolar(x.solar)) // nor solar
   )
 }
 
@@ -298,26 +305,27 @@ export function isEvidence(x: unknown): x is Evidence {
 export type Location = Evidence['location']
 export type Nearest = Location['nearest'][number]
 export type Kind = Nearest['kind']
-export type Track = 'residential' | 'industrial'
+export type Track = 'residential' | 'industrial' | 'solar'
 type Verdict = Location['residential']
 /** max: the limit is the farthest it may be; min: the nearest it may be */
 export type Rule = { kind: Kind; km: number; side: 'max' | 'min' }
 
-/** What the user picks, before the check or on the card; the API judges both, so switching needs no new check */
-export const TRACKS: Record<Track, string> = { residential: 'Homes', industrial: 'Industry' }
+/** What the user picks, before the check or on the card; the API judges them all, so switching needs no new check */
+export const TRACKS: Record<Track, string> = { residential: 'Homes', industrial: 'Industry', solar: 'Solar' }
 
-/** The API's standard limits (RESIDENTIAL_* and INDUSTRIAL_* in api/main.py), in the API's order.
+/** The API's standard limits (RESIDENTIAL_*, INDUSTRIAL_* and SOLAR_* in api/main.py), in the API's order.
  *  shortcut: a copy of the API's constants (Matei OK'd it for the demo, 6 Dec 2026). The test runs judge() with these against
  *  the API's own verdicts, so a limit changed in api/main.py fails npm test once mock.json is regenerated. */
 export const LIMITS: Record<Track, Rule[]> = {
   residential: [{ kind: 'town', km: 25, side: 'max' }, { kind: 'main_road', km: 3, side: 'max' }, { kind: 'food', km: 5, side: 'max' }],
   industrial: [{ kind: 'settlement', km: 0.5, side: 'min' }, { kind: 'main_road', km: 5, side: 'max' }, { kind: 'town', km: 30, side: 'max' }],
+  solar: [{ kind: 'power_line', km: 5, side: 'max' }, { kind: 'main_road', km: 5, side: 'max' }],
 }
 
 /** Card labels. "Centre": OSM maps a settlement as one point, so a plot inside a town can still be 1-2 km from it */
 export const KIND: Record<Kind, string> = {
   town: 'Town of 10,000+', settlement: 'Village or town centre', main_road: 'Main road', railway: 'Railway line',
-  station: 'Railway station', power_line: 'Power line', food: 'Food shop or market',
+  station: 'Railway station', power_line: 'High-voltage line', food: 'Food shop or market',
 }
 const lower = (k: Kind) => KIND[k].toLowerCase() // the API's words in its reasons
 
@@ -348,14 +356,16 @@ export function judge(nearest: Nearest[], rules: Rule[], searchKm: number): Verd
 const isCustom = (rules: Rule[], t: Track) => rules.some((r, i) => r.km !== LIMITS[t][i].km)
 
 /** The verdict for the picked track: the API's own while the limits are standard, ours (same rule, tested) once moved */
-export function locationVerdict(loc: Location, t: Track, rules: Rule[]) {
-  return isCustom(rules, t) ? judge(loc.nearest, rules, loc.search_km) : loc[t]
+export function locationVerdict(loc: Location, t: Track, rules: Rule[]): Verdict {
+  // Reports saved before 10 Dec 2026, and an API not redeployed since, have the distances but no solar verdict
+  const given = loc[t] as Verdict | undefined
+  return isCustom(rules, t) || !given ? judge(loc.nearest, rules, loc.search_km) : given
 }
 export { isCustom }
 
 /** The location's answer in the report's question list: which limit fails, in a few words */
 export function locationShort(loc: Location, t: Track | null, rules: Rule[]) {
-  if (!t) return 'Pick homes or industry'
+  if (!t) return 'Pick homes, industry or solar'
   const v = locationVerdict(loc, t, rules)
   if (v.status === 'incomplete') return 'Not all mapped'
   if (v.status === 'not_flagged') return 'All limits met'
@@ -365,6 +375,26 @@ export function locationShort(loc: Location, t: Track | null, rules: Rule[]) {
     .map((r) => `${KIND[r.kind]} too ${r.side === 'max' ? 'far' : 'close'}`)
     .join(', ')
 }
+
+// ---- Solar: does the land itself suit a solar park? (the distances are the location card's) ----
+
+export type Solar = Evidence['solar']
+const FACING = { N: 'north', NE: 'north-east', E: 'east', SE: 'south-east', S: 'south', SW: 'south-west', W: 'west', NW: 'north-west' } as const
+
+/** The land's one-line answer: its slope in words; the chip beside it says whether that is flagged */
+export function solarShort(s: Solar): string {
+  const { median_pct: m, steep_pct: steep, facing } = s.slope
+  if (s.slope.status === 'unknown' || m === null || steep === null) return 'Slope not measured here'
+  const broken = s.verdict.status === 'flagged' ? s.verdict.reasons.join(' ') : ''
+  if (broken.includes('lake or river')) return 'Partly lake or river' // the elevation model is flat on water
+  if (broken.includes('ha, over')) return 'Too large for a solar park on farmland'
+  const lie = m < 2 ? 'Nearly flat' : facing ? `Slopes ${m}%, facing ${FACING[facing]}` : `Slopes ${m}%, in no single direction`
+  return steep - m >= 3 ? `${lie}, ${steep}% or more in places` : lie // the steep part is what flags a plot
+}
+
+/** "Room for about 4 to 8 MWp of panels": from the plot's area alone */
+export const capacity = (s: Solar) =>
+  s.capacity_mwp[1] < 0.2 ? 'Too small for a solar park: room for under 0.2 MWp of panels' : `Room for about ${s.capacity_mwp[0]} to ${s.capacity_mwp[1]} MWp of panels`
 
 const LO = 0.1 // the ruler's left end; 0.0 (touching) sits there too
 /** Where a distance sits on the card's ruler, 0 to 1: a log scale from 0.1 km to the search radius, so 0.5 km and 30 km both read */

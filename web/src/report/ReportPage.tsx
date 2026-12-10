@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowDown, ArrowLeft, Check as CheckIcon, FilePdf, LinkSimple, MapPin, Mountains, SignIn, Waves } from '@phosphor-icons/react'
+import { ArrowDown, ArrowLeft, Check as CheckIcon, FilePdf, LinkSimple, MapPin, Mountains, SignIn, SolarPanel, Waves } from '@phosphor-icons/react'
 import { Logo } from '../components/Logo'
 import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isPolygon, LIMITS, MAX_HA, tooLarge, TRACKS, type Polygon, type Square, type Track } from '../api/display'
 import { getEvidence, getFloodMap, getSimilar, MOCK, placeName } from '../api/evidence'
@@ -638,12 +638,13 @@ function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw
 }
 
 /** Step 3: what the report will answer, as a quiet checklist (the landing's Four answers icons; MapPin for location).
- *  No chevrons: nothing opens here. The location question follows the Homes / Industry choice above it */
+ *  No chevrons: nothing opens here. The last questions follow the Homes / Industry / Solar choice above it */
 const PREVIEW_ICONS = { flood: Waves, height: Mountains, ground: ArrowDown } as const
 function Preview({ track }: { track: Track | null }) {
   const rows = [
     ...ANSWERS.map((x) => ({ q: x.question, Icon: PREVIEW_ICONS[x.id] })),
     { q: track ? `Is the location right for ${TRACKS[track].toLowerCase()}?` : 'Is the location right?', Icon: MapPin },
+    ...(track === 'solar' ? [{ q: 'Is the land right for solar?', Icon: SolarPanel }] : []),
   ]
   return (
     <ul aria-label="What you'll get" className="mt-2.5 space-y-1.5 rounded-[4px] border border-dashed border-forest/25 px-3 py-2.5 text-[0.875rem] leading-snug text-ink-soft">

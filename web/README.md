@@ -58,7 +58,7 @@ From the root of this repo:
 uv sync
 uv run fastapi dev api/main.py
 ```
-The API runs at `http://127.0.0.1:8000` (OpenAPI docs at `http://127.0.0.1:8000/docs`). `POST /evidence` answers **503** until `hand.tif`, `flood_gfm.tif` and `ground.tif` are in `data/processed/` (copy them from the team Drive). Until then the website shows that error, or a developer turns mock mode on by hand.
+The API runs at `http://127.0.0.1:8000` (OpenAPI docs at `http://127.0.0.1:8000/docs`). `POST /evidence` answers **503** until `hand.tif`, `flood_gfm.tif`, `ground.tif`, `worldcover.tif`, `slope.tif` and `location.json` are in `data/processed/` (copy them from the team Drive). Until then the website shows that error, or a developer turns mock mode on by hand.
 
 ### 2. Start the Frontend Dev Server
 Needs Node 22 or newer. From this folder (`web/`):

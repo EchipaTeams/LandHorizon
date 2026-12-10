@@ -8,7 +8,7 @@ export type Limits = Record<Track, Rule[]>
 const hatch = 'bg-[repeating-linear-gradient(135deg,#e8e2d2_0_3px,transparent_3px_6px)]'
 const limitText = (r: Rule) => `${r.side === 'max' ? 'within' : 'at least'} ${r.km} km`
 
-/** Homes / Industry, drawn like the map's Satellite / Map switch. Nothing is picked until the user picks */
+/** Homes / Industry / Solar, drawn like the map's Satellite / Map switch. Nothing is picked until the user picks */
 export function TrackSwitch({ track, onTrack, small = false }: { track: Track | null; onTrack: (t: Track) => void; small?: boolean }) {
   return (
     <div role="group" aria-label="What will you build?" className="inline-flex shrink-0 rounded-[9px] bg-cream p-0.5 text-[0.8125rem] font-medium">

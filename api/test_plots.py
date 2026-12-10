@@ -1,7 +1,7 @@
 """The 29 test plots of milestone 3 (data/sample/plots.geojson) against the real layers.
 
-Skipped unless data/processed/ holds hand.tif, ground.tif, worldcover.tif, location.json and a flood_gfm.tif that covers all of 2024
-(pipeline/hand.py, pipeline/ground.py, pipeline/worldcover.py, pipeline/location.py, then pipeline/flood_gfm.py 2015-01-01 2025-05-01,
+Skipped unless data/processed/ holds hand.tif, ground.tif, worldcover.tif, slope.tif, location.json and a flood_gfm.tif that covers all of 2024
+(pipeline/hand.py, pipeline/ground.py, pipeline/worldcover.py, pipeline/slope.py, pipeline/location.py, then pipeline/flood_gfm.py 2015-01-01 2025-05-01,
 the 2015 – 13 Apr 2025 history; a 2024-only build works too).
 
   uv run pytest api/test_plots.py
@@ -45,14 +45,14 @@ def flood_tags():
 
 def layers_ready():
     tags = flood_tags()
-    return (main.HAND_PATH.exists() and main.GROUND_PATH.exists() and main.WORLDCOVER_PATH.exists()
+    return (main.HAND_PATH.exists() and main.GROUND_PATH.exists() and main.WORLDCOVER_PATH.exists() and main.SLOPE_PATH.exists()
             and main.LOCATION_PATH.exists() and tags.get("period_start", "9") <= "2024-01-01" and tags.get("period_end", "0") >= "2025-01-01")
 
 
 STARTS_BEFORE_2024 = flood_tags().get("period_start", "9") < "2024-01-01"  # the 2015 - 2025 file, not the 2024 one
 
 
-pytestmark = pytest.mark.skipif(not layers_ready(), reason="needs hand.tif, ground.tif, worldcover.tif, location.json and a flood_gfm.tif covering 2024")
+pytestmark = pytest.mark.skipif(not layers_ready(), reason="needs hand.tif, ground.tif, worldcover.tif, slope.tif, location.json and a flood_gfm.tif covering 2024")
 
 
 def evidence(plot):
@@ -195,4 +195,4 @@ def table():
 
 
 if __name__ == "__main__":
-    table() if layers_ready() else print("needs hand.tif, ground.tif, worldcover.tif, location.json and a flood_gfm.tif covering 2024; see the docstring")
+    table() if layers_ready() else print("needs hand.tif, ground.tif, worldcover.tif, slope.tif, location.json and a flood_gfm.tif covering 2024; see the docstring")

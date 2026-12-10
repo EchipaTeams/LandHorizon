@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNo
 import { ArrowDown, ArrowLeft, ArrowUpRight, CaretDown, MagnifyingGlass, Waves } from '@phosphor-icons/react'
 import {
   ANSWERS, day, floodGrid, formatHa, formatKm, groundNote, heightGain, locationShort, locationVerdict, meaning, noSimilar, SIMILAR_INTRO,
-  SIMILAR_MAX_HA, squareAnswers, statusOf, TRACKS, upper, type Answer, type AnswerId, type Evidence, type Location,
+  SIMILAR_MAX_HA, solarShort, squareAnswers, statusOf, TRACKS, upper, verdict, VERDICT_LABEL, type Answer, type AnswerId, type Evidence, type Location,
   type Square, type Status,
 } from '../api/display'
 import { Fold, StatusChip } from './Bits'
@@ -10,6 +10,7 @@ import type { Report } from '../lib/account'
 import { GroundChart, HeightChart } from './Charts'
 import { FloodStrip, type Floods } from './Floods'
 import { LocationBody } from './Location'
+import { SolarBody } from './Solar'
 import type { Use } from './ReportPage'
 import { at, card, outlineBtn, longDate } from './ui'
 
@@ -79,6 +80,11 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
         })}
         {/* Reports saved before 6 Dec 2026 have no location */}
         {d.location && <LocationShelf loc={d.location} use={use} />}
+        {use.track === 'solar' && d.solar && (
+          <Shelf id="solar" q="Is the land right for solar?" answer={solarShort(d.solar)} status={d.solar.verdict.status} delay={280}>
+            <SolarBody s={d.solar} />
+          </Shelf>
+        )}
       </ul>
       {d.likelihood && <LikelihoodCard l={d.likelihood} />}
       <Meaning d={d} />
