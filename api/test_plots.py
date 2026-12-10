@@ -87,6 +87,13 @@ def test_unknown_rule(plot):
     assert (e["overall"]["status"] == "incomplete") == (flood["status"] == "unknown" or terrain["status"] == "unknown")
 
 
+@pytest.mark.parametrize("plot", by_name())
+def test_likelihood_is_unknown_exactly_when_the_layer_is(plot):
+    e = evidence(plot)
+    assert (e["likelihood"]["flood"]["level"] == "unknown") == (e["flood"]["status"] == "unknown")
+    assert (e["likelihood"]["ground"]["level"] == "unknown") == (e["ground"]["status"] == "unknown")
+
+
 @pytest.mark.parametrize("plot", by_name("flood_sept_2024"))
 def test_sept_2024_flood_is_found(plot):
     flood = evidence(plot)["flood"]
@@ -110,6 +117,8 @@ def test_permanent_water_is_unknown(plot):
 def test_never_flooded_control(plot):
     flood = evidence(plot)["flood"]
     assert flood["status"] == "measured" and flood["flood_dates"] == [] and flood["flooded_fraction"] == 0
+    if plot["properties"]["name"] == "never-flooded-1":
+        assert evidence(plot)["likelihood"]["flood"]["level"] == "low"
 
 
 @pytest.mark.parametrize("plot", by_name("unknown"))

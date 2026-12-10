@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowLeft, ArrowUpRight, CaretDown, MagnifyingGlass } from '@phosphor-icons/react'
+import { ArrowDown, ArrowLeft, ArrowUpRight, CaretDown, MagnifyingGlass, Waves } from '@phosphor-icons/react'
 import {
   ANSWERS, day, floodGrid, formatHa, formatKm, groundNote, heightGain, locationShort, locationVerdict, meaning, noSimilar, SIMILAR_INTRO,
   SIMILAR_MAX_HA, squareAnswers, statusOf, TRACKS, upper, verdict, VERDICT_LABEL, type Answer, type AnswerId, type Evidence, type Location,
@@ -80,6 +80,7 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
         {/* Reports saved before 6 Dec 2026 have no location */}
         {d.location && <LocationShelf loc={d.location} use={use} />}
       </ul>
+      {d.likelihood && <LikelihoodCard l={d.likelihood} />}
       <Meaning d={d} />
       {similar && <SimilarPlots report={report} {...similar} />}
       {/* Not on a better plot's report: there the way on is "Back to your plot" at the top */}
@@ -92,6 +93,50 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
         {DISCLAIMER} <a href="/privacy" className="underline underline-offset-2 hover:text-forest">Privacy</a>
       </p>
     </section>
+  )
+}
+
+const LEVELS = ['low', 'medium', 'high'] as const
+
+/** "Likelihood it happens again" (the API's likelihood, 10 Dec 2026): the landing's Low / Medium / High bars, lit by the
+ *  level. Unknown lights none. It counts what was recorded; it is not a forecast. */
+function LikelihoodCard({ l }: { l: NonNullable<Evidence['likelihood']> }) {
+  const rows = [['Flooding', Waves, l.flood], ['Ground movement', ArrowDown, l.ground]] as const
+  return (
+    <article style={at(285, 14)} className={`${card} lh-in mt-6`}>
+      <h2 className="font-sans text-[1rem] font-medium tracking-normal">Likelihood it happens again</h2>
+      <ul className="mt-5 space-y-5">
+        {rows.map(([label, Icon, { level, reasons }]) => (
+          <li key={label}>
+            <div className="flex items-center justify-between gap-3">
+              <p className="flex items-center gap-2 font-medium">
+                <Icon weight="bold" className="size-4 text-green-mid" aria-hidden="true" />
+                {label}
+              </p>
+              {level === 'unknown' && <StatusChip status="incomplete" />}
+            </div>
+            <div className="mt-2.5 grid grid-cols-3 gap-px" role="img" aria-label={level === 'unknown' ? `${label}: likelihood unknown` : `${label}: ${level} likelihood`}>
+              {LEVELS.map((s) => (
+                <span
+                  key={s}
+                  className={`flex h-10 items-center justify-center text-[0.875rem] font-medium first:rounded-l-[3px] last:rounded-r-[3px] ${
+                    s === level ? (label === 'Flooding' ? 'bg-[#3e7095] text-white' : 'bg-lime text-forest-deep') : 'bg-cream text-ink-mute/70'
+                  }`}
+                >
+                  {upper(s)}
+                </span>
+              ))}
+            </div>
+            <ul className="mt-2.5 space-y-1 text-[0.8125rem] leading-relaxed text-ink-mute">
+              {reasons.map((r) => <li key={r}>{upper(r)}.</li>)}
+            </ul>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-5 border-t border-forest/10 pt-4 text-[0.8125rem] leading-relaxed text-ink-mute">
+        This counts what was recorded. It is not a forecast.
+      </p>
+    </article>
   )
 }
 

@@ -102,5 +102,20 @@
         "the nearest town of 10,000+ (Galați) is 12.4 km away, within 30 km"
       ]
     }
+  },
+  "likelihood": {
+    "flood": {
+      "level": "high",
+      "reasons": [
+        "water seen in 1 of the 1 year on record, 2024",
+        "that year rests only on dates with half or more cropland among the wet pixels, where GFM is known to raise false alarms"
+      ]
+    },
+    "ground": {
+      "level": "unknown",
+      "reasons": [
+        "ground movement is unknown: EGMS has data on under 50% of the 100 m squares whose centre is inside the plot (0 with data, release 2019-2023)"
+      ]
+    }
   }
 }

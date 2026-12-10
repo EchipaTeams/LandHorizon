@@ -9,6 +9,9 @@ location gives the straight-line distance to the nearest town, road, railway, st
 /flood-map returns where on the plot the floods were: one GeoJSON shape per flood date, oldest first (the same dates as
 /evidence's flood_dates), and the parts of the plot that were never measured. For a map, stepped through date by date.
 
+likelihood says how likely more flooding and more ground movement are (low, medium, high or unknown), counted from
+the recorded flood years and the ground speed; a count of the past, not a forecast. It stays out of overall.
+
 /similar returns better plots nearby: squares of the area (pre-scanned by pipeline/candidates.py), a little larger
 than the plot and within SIMILAR_MAX_KM of it, with better evidence: the same land cover, flood measured with no flood
 date, higher ground. Nearest first.
@@ -66,6 +69,14 @@ GROUND_MIN_SHARE = 0.5
 # limit as the HAND mask in our Earth Engine flood runs (docs/flood-validation.md; MERIT Hydro 90 m there, GLO-30 here);
 # set by the lead on 28 Nov 2026 (L7), kept by the team on 1 Dec 2026.
 LOW_HAND_M = 10.0
+# Likelihood levels (POST /evidence -> likelihood): starting values chosen by the team (lead, 10 Dec 2026), NOT from a
+# published source; docs/research/ground/SYNTHESIS.md found no verified velocity threshold for EGMS. A plain count of
+# the past, not a forecast. Measured on 10 Dec 2026 on 300 random squares of about 0.8 ha in the area: 130 unknown; of
+# the 170 measured, 58 had no flood year, 82 had 1 - 2 and 30 had 3 or more. Of the 41,181 ground.tif cells, 81 % are
+# within 2 mm/yr, 16 % are 2 - 5 and 3 % are above 5.
+FLOOD_HIGH_YEAR_SHARE = 0.25  # flood "high" when water was seen in at least this share of the years on record
+GROUND_LOW_MM_YR = 2.0   # ground "low" up to this speed, sinking or rising
+GROUND_MEDIUM_MM_YR = 5.0  # "medium" up to this speed, "high" above
 # How far from the plot the nearest feature is searched. Equals the buffer pipeline/location.py downloads around the
 # AOI, so the AOI edge never cuts a search short: "none within" then means none mapped, never "not downloaded".
 # 50 km (lead, 5 Dec 2026: report the real distance and judge it): every plot in the AOI is under 39 km from a Romanian
@@ -153,6 +164,20 @@ class Location(BaseModel):
     industrial: Verdict
 
 
+Level = Literal["low", "medium", "high", "unknown"]  # unknown: a layer is unknown, never low
+
+
+class LevelVerdict(BaseModel):
+    level: Level
+    reasons: list[str]
+
+
+class Likelihood(BaseModel):
+    """How likely more flooding and more ground movement are, counted from the recorded data (not a forecast)."""
+    flood: LevelVerdict
+    ground: LevelVerdict
+
+
 class Evidence(BaseModel):
     plot: Plot
     flood: Flood
@@ -160,6 +185,7 @@ class Evidence(BaseModel):
     terrain: Terrain
     overall: Overall
     location: Location
+    likelihood: Likelihood  # added 10 Dec 2026, additive: overall and every other field are unchanged
 
 
 def read_plot(path: Path, polygon: Polygon, missing_hint: str, all_touched: bool = True):
@@ -409,6 +435,54 @@ def judge(f: Flood, t: Terrain) -> Overall:
     return Overall(status=status, reasons=reasons, flood=verdicts[0], terrain=verdicts[1])
 
 
+def plural(n: int) -> str:
+    return "s" * (n != 1)
+
+
+def likelihood_flood(f: Flood, t: Terrain) -> LevelVerdict:
+    """Share of the calendar years on record with at least one flood date. The terrain and cropland_share only add
+    reasons, they never change the level."""
+    if f.status == "unknown":
+        return LevelVerdict(level="unknown", reasons=judge_flood(f).reasons)
+    record = range(f.period_start.year, f.period_end.year + 1)
+    by_year = {y: [i for i, d in enumerate(f.flood_dates) if d.year == y] for y in record}
+    wet = [y for y, idx in by_year.items() if idx]
+    n, span = f"{len(record)} year{plural(len(record))}", f"{record[0]} – {record[-1]}" if len(record) > 1 else str(record[0])
+    level = "low" if not wet else "high" if len(wet) / len(record) >= FLOOD_HIGH_YEAR_SHARE else "medium"
+    reasons = [f"no satellite pass saw water on {FLOOD_DATE_MIN_SHARE:.0%} or more of the plot in the {n} "
+               f"on record, {span}" if level == "low" else
+               f"water seen in {len(wet)} of the {n} on record, {span}"]
+    if level == "low" and t.status == "measured" and t.hand_m is not None and t.hand_m <= LOW_HAND_M:
+        reasons.append(f"the plot lies only {t.hand_m} m above the nearest drainage, so a flood larger than any on record "
+                       f"could still reach it")
+    elif level == "low" and (t.status == "unknown" or t.hand_m is None):
+        reasons.append("the height above the nearest drainage is unknown, so a flood larger than any on record can't be ruled out")
+    # None is no data on the wet pixels: not counted as cropland
+    farm = [y for y in wet if all((f.cropland_share[i] or 0) >= 0.5 for i in by_year[y])]
+    if farm:
+        which = ("that year" if len(wet) == 1 else f"all {len(wet)} of those years" if farm == wet
+                 else f"{len(farm)} of those {len(wet)} years")
+        reasons.append(f"{which} rest{'s' * (len(farm) == 1)} only on dates with half or more cropland among the wet pixels, "
+                       f"where GFM is known to raise false alarms")
+    return LevelVerdict(level=level, reasons=reasons)
+
+
+def likelihood_ground(g: Ground) -> LevelVerdict:
+    """Speed of the ground movement, sinking or rising alike: how likely it is to continue, not that it causes damage."""
+    if g.status == "unknown" or g.velocity_mm_yr is None:
+        return LevelVerdict(level="unknown", reasons=[
+            f"ground movement is unknown: EGMS has data on under {GROUND_MIN_SHARE:.0%} of the 100 m squares whose centre is "
+            f"inside the plot ({g.n_cells} with data, release {g.release})"])
+    v = g.velocity_mm_yr
+    level = "low" if abs(v) <= GROUND_LOW_MM_YR else "medium" if abs(v) <= GROUND_MEDIUM_MM_YR else "high"
+    what = "no ground movement measured" if v == 0 else f"the ground is {'sinking' if v < 0 else 'rising'} at {abs(v)} mm a year"
+    return LevelVerdict(level=level, reasons=[f"{what}, EGMS release {g.release}, {g.n_cells} square{plural(g.n_cells)} of 100 m"])
+
+
+def likelihood(f: Flood, t: Terrain, g: Ground) -> Likelihood:
+    return Likelihood(flood=likelihood_flood(f, t), ground=likelihood_ground(g))
+
+
 # "centre": OSM maps a settlement as one point, so a plot inside a town can still be 1-2 km from its "nearest" one.
 LABELS = {"town": f"town of {TOWN_MIN_POP:,}+", "settlement": "village or town centre", "main_road": "main road",
           "food": "food shop or market"}
@@ -453,6 +527,7 @@ _flood = Flood(status="measured", observed_fraction=1.0, water_fraction=0.0, flo
                flooded_fraction=0.42, cropland_share=[0.6], algorithm_version="0.1",
                period_start=date(2024, 1, 1), period_end=date(2024, 12, 31))
 _terrain = Terrain(status="measured", hand_m=1.7)
+_ground = Ground(status="unknown", velocity_mm_yr=None, n_cells=0, release="2019-2023")
 _nearest = [Nearest(kind=k, name=n, distance_km=d) for k, n, d in (
     # food 6.2 km: residential flagged, industrial not, so the website's mock shows both kinds of verdict
     ("town", "Galați", 12.4), ("settlement", "Vlădești", 1.8), ("main_road", None, 2.1), ("railway", None, 6.3),
@@ -460,11 +535,12 @@ _nearest = [Nearest(kind=k, name=n, distance_km=d) for k, n, d in (
 MOCK = Evidence(
     plot=Plot(area_ha=0.8, n_pixels=80),
     flood=_flood,
-    ground=Ground(status="unknown", velocity_mm_yr=None, n_cells=0, release="2019-2023"),
+    ground=_ground,
     terrain=_terrain,
     overall=judge(_flood, _terrain),  # the same judge as the API, so the exported mock JSON is consistent
     location=Location(search_km=SEARCH_KM, osm_date="2026-12-01", nearest=_nearest,
                       residential=judge_residential(_nearest), industrial=judge_industrial(_nearest)),
+    likelihood=likelihood(_flood, _terrain, _ground),
 )
 
 
@@ -473,7 +549,7 @@ def evidence(polygon: Polygon) -> Evidence:
     # Everything is read under the plot; overall is judged from its flood and terrain.
     layers = {"terrain": terrain(polygon), "flood": flood(polygon), "ground": ground(polygon)}
     return Evidence(**layers, plot=plot(polygon), overall=judge(layers["flood"], layers["terrain"]),
-                    location=location(polygon))
+                    location=location(polygon), likelihood=likelihood(layers["flood"], layers["terrain"], layers["ground"]))
 
 
 # --- Flood map: where on the plot, date by date -------------------------------------------------------------------
