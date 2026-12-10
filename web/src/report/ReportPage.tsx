@@ -347,7 +347,9 @@ export function ReportPage() {
             <a href="/" className="flex items-center rounded-lg" aria-label="LandHorizon home">
               <Logo className="text-[1.15rem] text-forest" gap="gap-6" />
             </a>
-            <span aria-hidden="true" className="ml-6 mr-3 h-[22px] w-px bg-forest/25" />
+            {/* On "Check a plot" its dot sits 10px from the bar, against 24px from the logo: the bar slides 7px left so both
+                gaps are 17px. One transform on a 1px line, only while it moves, so it costs nothing at rest */}
+            <span aria-hidden="true" className={`ml-6 mr-3 h-[22px] w-px bg-forest/25 transition-transform duration-300 ease-(--ease-out-expo) motion-reduce:transition-none ${view === 'check' ? '-translate-x-[7px]' : ''}`} />
             <ul className="flex items-center gap-3">
               <NavItem active={view === 'check'} onClick={() => setView('check')}>Check a plot</NavItem>
               <NavItem active={view === 'samples'} onClick={() => setView('samples')}>Example plots</NavItem>
