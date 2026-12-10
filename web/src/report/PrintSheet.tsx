@@ -1,14 +1,13 @@
 import { Logo } from '../components/Logo'
 import type { Report } from '../lib/account'
-import { AnswerCard, AnswerVisual, DISCLAIMER, OverallVerdict } from './Answers'
-import { LocationPrint, type Limits } from './Location'
+import type { Track } from '../api/display'
+import { sheet, type Finding, type Lang } from './sheet'
 import { SolarPrint } from './Solar'
-import { longDate } from './ui'
 
 const h2 = 'font-sans text-[0.8125rem] font-semibold tracking-normal text-forest'
 
 /** The PDF: one A4 page, shown only when printing. Its words are in sheet.ts, in Romanian and English */
-export function PrintSheet({ image, report, lang, reference }: { image: string; report: Report; lang: Lang; reference: string }) {
+export function PrintSheet({ image, report, lang, reference, track }: { image: string; report: Report; lang: Lang; reference: string; track: Track | null }) {
   const s = sheet(report, lang, reference)
   return (
     <div lang={lang} className="hidden bg-white text-[0.6875rem] leading-snug text-forest [print-color-adjust:exact] print:block">
@@ -64,14 +63,13 @@ export function PrintSheet({ image, report, lang, reference }: { image: string; 
           <p className="mt-1 text-[0.625rem]">{s.surveyor}</p>
         </section>
       </div>
-      {data.location && <LocationPrint loc={data.location} track={track} limits={limits} />}
-      {track === 'solar' && data.solar && <SolarPrint s={data.solar} />}
-      <footer className="mt-3 border-t border-forest/15 pt-2 text-[0.5625rem] leading-relaxed text-ink-mute">
-        <span className="font-medium text-forest">{DISCLAIMER}</span> Unknown means the satellites could not measure it
-        here. Contains modified Copernicus Sentinel data and Copernicus Emergency Management Service information (GFM);
-        EGMS © European Union, Copernicus Land Monitoring Service, modified; © ESA WorldCover project 2021 (CC BY 4.0);
-        Copernicus DEM © DLR e.V., Airbus Defence and Space GmbH, provided under COPERNICUS by the EU and ESA; ©
-        OpenStreetMap contributors. Not endorsed by the EU or Copernicus.
+      {s.location && <p className="mt-2 text-[0.625rem] text-ink-soft">{s.location}</p>}
+      {/* shortcut: the solar lines are English only, unlike the rest of the sheet; move them into sheet.ts when they get a Romanian review */}
+      {track === 'solar' && report.data.solar && <SolarPrint s={report.data.solar} />}
+
+      <footer className="mt-2 border-t border-forest/15 pt-1.5 text-[0.5625rem]">
+        <p className="text-[0.625rem]"><span className="font-semibold">{s.limitsTitle}.</span> {s.limits}</p>
+        <p className="mt-1 text-ink-mute"><span className="font-semibold">{s.sourcesTitle}.</span> {s.sources}</p>
       </footer>
     </div>
   )

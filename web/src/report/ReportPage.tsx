@@ -343,7 +343,7 @@ export function ReportPage() {
 
   return (
     <>
-      {print && <PrintSheet {...print} lang={lang} />}
+      {print && <PrintSheet {...print} lang={lang} track={track} />}
       <div className="flex h-dvh flex-col gap-3 bg-cream p-3 text-forest print:hidden lg:gap-4 lg:p-4">
         {/* Same paper bar as the landing nav once it detaches */}
         <header className="flex h-16 shrink-0 items-center justify-between rounded-[14px] border border-forest/10 bg-paper/90 pl-5 pr-2 shadow-[0_8px_30px_-12px_rgba(8,32,25,0.25)]">
