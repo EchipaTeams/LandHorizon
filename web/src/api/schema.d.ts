@@ -83,6 +83,7 @@ export interface components {
             overall: components["schemas"]["Overall"];
             location: components["schemas"]["Location"];
             likelihood: components["schemas"]["Likelihood"];
+            solar: components["schemas"]["Solar"];
         };
         /** Flood */
         Flood: {
@@ -231,6 +232,7 @@ export interface components {
             nearest: components["schemas"]["Nearest"][];
             residential: components["schemas"]["Verdict"];
             industrial: components["schemas"]["Verdict"];
+            solar: components["schemas"]["Verdict"];
         };
         /**
          * MultiPolygon
@@ -308,6 +310,36 @@ export interface components {
             terrain: components["schemas"]["Terrain"];
             ground: components["schemas"]["Ground"];
             land_cover: components["schemas"]["LandCover"];
+        };
+        /**
+         * Slope
+         * @description In percent: metres up or down per 100 m.
+         */
+        Slope: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "measured" | "unknown";
+            /** Median Pct */
+            median_pct: number | null;
+            /** Steep Pct */
+            steep_pct: number | null;
+            /** Facing */
+            facing: ("N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW") | null;
+        };
+        /**
+         * Solar
+         * @description Does the land itself suit a solar park? The distances are judged in location.solar; flood and ground stay apart.
+         */
+        Solar: {
+            slope: components["schemas"]["Slope"];
+            /** Capacity Mwp */
+            capacity_mwp: [
+                number,
+                number
+            ];
+            verdict: components["schemas"]["Verdict"];
         };
         /**
          * SquareFlood

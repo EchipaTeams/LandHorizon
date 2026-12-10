@@ -3,6 +3,7 @@ import { ANSWERS, formatHa, periods, statusOf, summary, type Track } from '../ap
 import type { Report } from '../lib/account'
 import { AnswerCard, AnswerVisual, DISCLAIMER, OverallVerdict } from './Answers'
 import { LocationPrint, type Limits } from './Location'
+import { SolarPrint } from './Solar'
 import { longDate } from './ui'
 
 /** The PDF: one A4 page, shown only when printing (Felt's print layout: logo, map, legend, sources) */
@@ -49,6 +50,7 @@ export function PrintSheet({ image, report, track, limits }: { image: string; re
         ))}
       </div>
       {data.location && <LocationPrint loc={data.location} track={track} limits={limits} />}
+      {track === 'solar' && data.solar && <SolarPrint s={data.solar} />}
       <footer className="mt-3 border-t border-forest/15 pt-2 text-[0.5625rem] leading-relaxed text-ink-mute">
         <span className="font-medium text-forest">{DISCLAIMER}</span> Unknown means the satellites could not measure it
         here. Contains modified Copernicus Sentinel data and Copernicus Emergency Management Service information (GFM);

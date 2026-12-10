@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 // @ts-expect-error TS2307
 import assert from 'node:assert/strict'
-import { croplandNote, distance, flood, floodAt, floodGrid, formatKm, fromRuler, groundNote, heightGain, isEvidence, isFloodMap, isSquares, judge, LIMITS, locationShort, locationVerdict, MAX_HA, meaning, noSimilar, nudge, onRuler, squareAnswers, terrain, tooLarge, type Evidence, type Nearest, type Square } from './display.ts'
+import { capacity, croplandNote, distance, flood, floodAt, floodGrid, formatKm, fromRuler, groundNote, heightGain, isEvidence, isFloodMap, isSquares, judge, LIMITS, locationShort, locationVerdict, MAX_HA, meaning, noSimilar, nudge, onRuler, solarShort, squareAnswers, terrain, tooLarge, type Evidence, type Nearest, type Square } from './display.ts'
 import mock from './mock.json' with { type: 'json' }
 
 const ok = { status: 'not_flagged' as const, reasons: ['the plot lies a median 4 m above the nearest drainage, over 2 m'] }
@@ -16,8 +16,9 @@ const ev = (f: Partial<Evidence['flood']> = {}, hand: number | null = 4, terrain
   ground: { status: 'unknown', velocity_mm_yr: null, n_cells: 0, release: '2019-2023' },
   terrain: { status: hand == null ? 'unknown' : 'measured', hand_m: hand },
   overall: { status: 'not_flagged', reasons: [], flood: ok, terrain: terrainVerdict },
-  location: { search_km: 50, osm_date: null, nearest: [], residential: ok, industrial: ok },
+  location: { search_km: 50, osm_date: null, nearest: [], residential: ok, industrial: ok, solar: ok },
   likelihood: { flood: { level: 'low', reasons: [] }, ground: { level: 'unknown', reasons: [] } },
+  solar: { slope: { status: 'unknown', median_pct: null, steep_pct: null, facing: null }, capacity_mwp: [0.5, 1], verdict: { status: 'incomplete', reasons: [] } },
 }) as Evidence
 
 test('flood: no water only when flooded_fraction is 0', () => {
@@ -120,11 +121,14 @@ const edge40 = {
     'the nearest village or town centre (Costi) is 1.6 km away, at least 0.5 km',
     'the nearest main road is 1.4 km away, within 5 km',
     'the nearest town of 10,000+ (Galați) is 6.3 km away, within 30 km'] },
+  solar: { status: 'not_flagged', reasons: [
+    'the nearest high-voltage line is 0.2 km away, within 5 km',
+    'the nearest main road is 1.4 km away, within 5 km'] },
 } as Evidence['location']
 
 test("location: with the standard limits, judge() gives the API's exact verdicts (a changed limit in api/main.py fails here)", () => {
   for (const loc of [edge40, mock.location as Evidence['location']])
-    for (const t of ['residential', 'industrial'] as const) assert.deepEqual(judge(loc.nearest, LIMITS[t], loc.search_km), loc[t])
+    for (const t of ['residential', 'industrial', 'solar'] as const) assert.deepEqual(judge(loc.nearest, LIMITS[t], loc.search_km), loc[t])
 })
 
 test('location: moved limits change the verdict; touching and missing distances read like the API', () => {
@@ -166,7 +170,7 @@ test('location: saved reports are checked like the rest of the answer', () => {
 
 test('location: the one-line answer for the question list, and the verdict follows moved limits', () => {
   const loc = mock.location as Evidence['location']
-  assert.equal(locationShort(loc, null, []), 'Pick homes or industry')
+  assert.equal(locationShort(loc, null, []), 'Pick homes, industry or solar')
   assert.equal(locationShort(loc, 'residential', LIMITS.residential), 'Food shop or market too far')
   assert.equal(locationShort(loc, 'industrial', LIMITS.industrial), 'All limits met')
   const near = LIMITS.industrial.map((r) => (r.kind === 'settlement' ? { ...r, km: 2 } : r))
@@ -175,6 +179,34 @@ test('location: the one-line answer for the question list, and the verdict follo
   const nearest = loc.nearest.map((n) => (n.kind === 'food' ? { ...n, distance_km: null } : n))
   const gap = { ...loc, nearest, residential: judge(nearest, LIMITS.residential, 50) } // as the API would answer it
   assert.equal(locationShort(gap, 'residential', LIMITS.residential), 'Not all mapped')
+})
+
+test('solar: an answer without the solar fields still loads, and its distances are judged here', () => {
+  const good = { ...(mock as unknown as Evidence) }
+  const { solar: _land, ...before } = good
+  const { solar: _verdict, ...location } = good.location
+  const old = { ...before, location }
+  assert.ok(isEvidence(old)) // saved before 10 Dec 2026, or from an API not redeployed yet
+  assert.deepEqual(locationVerdict(location as Evidence['location'], 'solar', LIMITS.solar), good.location.solar)
+  for (const bad of [{}, { ...good.solar, capacity_mwp: [1] }, { ...good.solar, slope: { ...good.solar.slope, facing: 'toString' } }, { ...good.solar, verdict: null }])
+    assert.ok(!isEvidence({ ...good, solar: bad }))
+})
+
+test('solar: the slope in words; unknown is never flat', () => {
+  const s = (slope: Partial<Evidence['solar']['slope']>, capacity_mwp: [number, number] = [4, 8]) =>
+    ({ ...mock.solar, capacity_mwp, slope: { status: 'measured', median_pct: 1, steep_pct: 1.5, facing: null, ...slope } }) as Evidence['solar']
+  assert.equal(solarShort(s({})), 'Nearly flat')
+  assert.equal(solarShort(s({ median_pct: 3.1, steep_pct: 4, facing: 'SE' })), 'Slopes 3.1%, facing south-east')
+  assert.equal(solarShort(s({ median_pct: 5, steep_pct: 6 })), 'Slopes 5%, in no single direction')
+  assert.equal(solarShort(s({ steep_pct: 14.2 })), 'Nearly flat, 14.2% or more in places') // why a flat plot is flagged
+  assert.equal(solarShort(s({ status: 'unknown', median_pct: null, steep_pct: null })), 'Slope not measured here')
+  assert.equal(solarShort(s({ median_pct: 0, steep_pct: 20, facing: 'S' })), 'Nearly flat, 20% or more in places') // one steep edge
+  const flagged = (reason: string) => solarShort({ ...s({}), verdict: { status: 'flagged', reasons: [reason] } }) // the API's sentences
+  assert.equal(flagged('60.0% of the plot is a lake or river, over 5%'), 'Partly lake or river')
+  assert.equal(flagged('the plot is 78 ha, over the 50 ha a solar park may take on farmland outside built-up areas'), 'Too large for a solar park on farmland')
+  assert.equal(capacity(s({})), 'Room for about 4 to 8 MWp of panels')
+  assert.match(capacity(s({}, [0.1, 0.1])), /^Too small/)
+  assert.match(capacity(s({}, [0, 0])), /^Too small/)
 })
 
 test('terrain: the reason comes first, not a definition the card title already gives', () => {

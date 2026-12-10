@@ -17,10 +17,10 @@ services:
     restart: unless-stopped
     logging: *logging
     volumes:
-      # The four COGs, read-only. A new flood_gfm.tif is a file swap and a restart, not a rebuild.
+      # The five COGs and location.json, read-only. A new flood_gfm.tif is a file swap and a restart, not a rebuild.
       - ${DATA_DIR:-./data/processed}:/app/data/processed:ro
     environment:
-      # hand.tif, ground.tif and worldcover.tif are found by their default names in that folder.
+      # hand.tif, ground.tif, worldcover.tif, slope.tif and location.json are found by their default names in that folder.
       FLOOD_PATH: /app/data/processed/${FLOOD_FILE:-flood_gfm.tif}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json')"]

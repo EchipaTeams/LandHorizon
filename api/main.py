@@ -4,7 +4,8 @@
 share of each flood date's wet pixels (ESA WorldCover), real ground motion (EGMS) and the plot's real size.
 overall judges flood and terrain (flagged, not_flagged or incomplete, with reasons); ground stays out of it.
 location gives the straight-line distance to the nearest town, road, railway, station, power line and food shop
-(OpenStreetMap), with a residential and an industrial verdict; it stays out of overall too.
+(OpenStreetMap), with a residential, an industrial and a solar verdict; it stays out of overall too.
+solar says whether the land itself suits a solar park: its slope (Copernicus DEM), which way it faces and its size.
 
 /flood-map returns where on the plot the floods were: one GeoJSON shape per flood date, oldest first (the same dates as
 /evidence's flood_dates), and the parts of the plot that were never measured. For a map, stepped through date by date.
@@ -43,6 +44,7 @@ FLOOD_PATH = Path(os.environ.get("FLOOD_PATH", PROCESSED / "flood_gfm.tif"))  # 
 GROUND_PATH = Path(os.environ.get("GROUND_PATH", PROCESSED / "ground.tif"))  # from pipeline/ground.py
 WORLDCOVER_PATH = Path(os.environ.get("WORLDCOVER_PATH", PROCESSED / "worldcover.tif"))  # from pipeline/worldcover.py
 CANDIDATES_DIR = Path(os.environ.get("CANDIDATES_DIR", PROCESSED / "candidates"))  # pipeline/candidates.py, a file a size
+SLOPE_PATH = Path(os.environ.get("SLOPE_PATH", PROCESSED / "slope.tif"))  # from pipeline/slope.py
 SIMILAR_N = 5  # squares /similar returns (lead to confirm)
 SIMILAR_MAX_KM = 10  # "better plots around here": none further than this from the plot (Sara, 6 Dec 2026)
 # The square sizes pre-scanned, in hectares. A plot gets the smallest one larger than itself: 3 ha -> 4 ha, 7.2 -> 8.
@@ -90,9 +92,19 @@ RESIDENTIAL_FOOD_MAX_KM = 5
 INDUSTRIAL_SETTLEMENT_MIN_KM = 0.5
 INDUSTRIAL_ROAD_MAX_KM = 5
 INDUSTRIAL_TOWN_MAX_KM = 30
+# Solar parks (accepted by the lead on 10 Dec 2026): starting values with no published source, picked after measuring the
+# solar parks OpenStreetMap maps around the area (docs/architecture.md, Open decisions -> Solar track).
+SOLAR_LINE_MAX_KM = 5
+SOLAR_ROAD_MAX_KM = 5
+SOLAR_STEEP_MAX_PCT = 10.0  # flagged when the steepest tenth of the plot slopes more than this
+SOLAR_MAX_HA = 50  # Law 18/1991 art. 92 (2) j): the most farmland outside built-up areas a solar park may take
+SOLAR_WATER_MAX = 0.05  # flagged above this share of lake or river: the elevation model is flat on water
+SOLAR_HA_PER_MWP = (1, 2)  # land one MWp needs (IFC, Utility-Scale Solar Photovoltaic Power Plants, 2015, 6.3.2)
+# Below this overall tilt no direction is given: on nearly flat land it would be the elevation model's noise.
+FACING_MIN_PCT = 2.0
 # A limit at or past SEARCH_KM could never be broken: beyond it a distance is None (incomplete), never "over".
 assert max(RESIDENTIAL_TOWN_MAX_KM, RESIDENTIAL_ROAD_MAX_KM, RESIDENTIAL_FOOD_MAX_KM, INDUSTRIAL_ROAD_MAX_KM,
-           INDUSTRIAL_TOWN_MAX_KM) < SEARCH_KM
+           INDUSTRIAL_TOWN_MAX_KM, SOLAR_LINE_MAX_KM, SOLAR_ROAD_MAX_KM) < SEARCH_KM
 
 Status = Literal["measured", "unknown"]
 Flag = Literal["flagged", "not_flagged", "incomplete"]  # incomplete: a core layer is unknown, never a low risk
@@ -162,6 +174,7 @@ class Location(BaseModel):
     nearest: list[Nearest]    # always all seven kinds, in the order of KINDS
     residential: Verdict
     industrial: Verdict
+    solar: Verdict            # added 10 Dec 2026, additive
 
 
 Level = Literal["low", "medium", "high", "unknown"]  # unknown: a layer is unknown, never low
@@ -178,6 +191,21 @@ class Likelihood(BaseModel):
     ground: LevelVerdict
 
 
+class Slope(BaseModel):
+    """In percent: metres up or down per 100 m."""
+    status: Status
+    median_pct: float | None
+    steep_pct: float | None   # the steepest tenth of the plot slopes at least this much
+    facing: Literal["N", "NE", "E", "SE", "S", "SW", "W", "NW"] | None  # the way it falls; None = nearly flat, or unknown
+
+
+class Solar(BaseModel):
+    """Does the land itself suit a solar park? The distances are judged in location.solar; flood and ground stay apart."""
+    slope: Slope
+    capacity_mwp: tuple[float, float]  # from - to: what the plot's area has room for (SOLAR_HA_PER_MWP), not a design
+    verdict: Verdict                   # slope, size and permanent water; incomplete when the slope is unknown
+
+
 class Evidence(BaseModel):
     plot: Plot
     flood: Flood
@@ -186,6 +214,7 @@ class Evidence(BaseModel):
     overall: Overall
     location: Location
     likelihood: Likelihood  # added 10 Dec 2026, additive: overall and every other field are unchanged
+    solar: Solar            # added 10 Dec 2026, additive as well
 
 
 def read_plot(path: Path, polygon: Polygon, missing_hint: str, all_touched: bool = True):
@@ -306,6 +335,23 @@ def terrain_of(inside: np.ndarray) -> Terrain:
     return Terrain(status="measured", hand_m=round(float(np.median(values)), 1))
 
 
+COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+
+
+def slope(polygon: Polygon) -> Slope:
+    """How steep the plot is and which way it faces. Less than TERRAIN_MIN_SHARE of it with data -> unknown, never flat."""
+    data, *_ = read_plot(SLOPE_PATH, polygon, "run pipeline/slope.py")
+    inside = data.data[:, ~np.ma.getmaskarray(data)[0]]  # (2, pixels): the rise towards the east and the north, in %
+    east, north = inside[:, ~np.isnan(inside).any(axis=0)]
+    if east.size == 0 or east.size / inside.shape[1] < TERRAIN_MIN_SHARE:
+        return Slope(status="unknown", median_pct=None, steep_pct=None, facing=None)
+    steep = np.hypot(east, north)
+    e, n = east.mean(), north.mean()  # the plot's overall tilt; it faces downhill
+    facing = COMPASS[round(float(np.degrees(np.arctan2(-e, -n))) / 45) % 8] if np.hypot(e, n) >= FACING_MIN_PCT else None
+    return Slope(status="measured", median_pct=round(float(np.median(steep)), 1),
+                 steep_pct=round(float(np.percentile(steep, 90)), 1), facing=facing)
+
+
 def ground(polygon: Polygon) -> Ground:
     """Median EGMS vertical velocity of the cells whose centre is inside the plot.
 
@@ -360,6 +406,7 @@ def load_location(path: Path, mtime: float):
     try:  # a truncated or foreign file is a broken server (503), like a missing one
         data = json.loads(path.read_text(encoding="utf-8"))
         buffer_km, crs, osm_date = data["buffer_km"], data["crs"], data["osm_date"]
+        data["min_line_volts"]  # files from before 10 Dec 2026 lack it: their power lines include foreign and 20 kV ones
         by_kind = {k: [] for k in KINDS}
         for f in data["features"]:
             by_kind[f["properties"]["kind"]].append((shape(f["geometry"]), f["properties"]["name"]))
@@ -387,7 +434,8 @@ def location(polygon: Polygon) -> Location:
             found = (names[i[0]], round(float(d[0]) / 1000, 1)) if len(i) else None  # touching or inside: 0.0
         nearest.append(Nearest(kind=kind, name=found[0] if found else None, distance_km=found[1] if found else None))
     return Location(search_km=SEARCH_KM, osm_date=osm_date, nearest=nearest,
-                    residential=judge_residential(nearest), industrial=judge_industrial(nearest))
+                    residential=judge_residential(nearest), industrial=judge_industrial(nearest),
+                    solar=judge_solar_location(nearest))
 
 
 def day(d: date) -> str:
@@ -485,7 +533,7 @@ def likelihood(f: Flood, t: Terrain, g: Ground) -> Likelihood:
 
 # "centre": OSM maps a settlement as one point, so a plot inside a town can still be 1-2 km from its "nearest" one.
 LABELS = {"town": f"town of {TOWN_MIN_POP:,}+", "settlement": "village or town centre", "main_road": "main road",
-          "food": "food shop or market"}
+          "food": "food shop or market", "power_line": "high-voltage line"}
 
 
 def judge_distances(nearest: list[Nearest], rules) -> Verdict:
@@ -523,6 +571,30 @@ def judge_industrial(nearest: list[Nearest]) -> Verdict:
                                      ("main_road", INDUSTRIAL_ROAD_MAX_KM, "max"), ("town", INDUSTRIAL_TOWN_MAX_KM, "max")])
 
 
+def judge_solar_location(nearest: list[Nearest]) -> Verdict:
+    """Flagged when the nearest high-voltage line or main road is farther than its limit. Whether the grid has room, and
+    the 20 kV lines most small parks connect to, aren't in the data."""
+    return judge_distances(nearest, [("power_line", SOLAR_LINE_MAX_KM, "max"), ("main_road", SOLAR_ROAD_MAX_KM, "max")])
+
+
+def judge_solar(s: Slope, area: float, water: float) -> Solar:
+    """Flagged when the steepest tenth slopes more than SOLAR_STEEP_MAX_PCT, the plot is over SOLAR_MAX_HA, or more than
+    SOLAR_WATER_MAX of it is permanent water (flood.water_fraction)."""
+    if s.status == "unknown" or s.steep_pct is None:
+        v = Verdict(status="incomplete", reasons=[f"the slope is known on under {TERRAIN_MIN_SHARE:.0%} of the plot"])
+    else:
+        steep, big = s.steep_pct > SOLAR_STEEP_MAX_PCT, area > SOLAR_MAX_HA
+        slopes = (f"the steepest tenth of the plot slopes {s.steep_pct:g}% or more, "
+                  f"{'over' if steep else 'within'} {SOLAR_STEEP_MAX_PCT:g}%")
+        size = (f"the plot is {area:g} ha, {'over' if big else 'within'} the {SOLAR_MAX_HA} ha a solar park may take "
+                f"on farmland outside built-up areas")
+        lake = f"{water:.1%} of the plot is a lake or river, over {SOLAR_WATER_MAX:.0%}"
+        flagged = [r for r, bad in ((slopes, steep), (size, big), (lake, water > SOLAR_WATER_MAX)) if bad]
+        v = Verdict(status="flagged" if flagged else "not_flagged", reasons=flagged or [slopes, size])
+    least, most = SOLAR_HA_PER_MWP
+    return Solar(slope=s, capacity_mwp=(round(area / most, 1), round(area / least, 1)), verdict=v)
+
+
 _flood = Flood(status="measured", observed_fraction=1.0, water_fraction=0.0, flood_dates=[date(2024, 9, 15)], n_passes=212,
                flooded_fraction=0.42, cropland_share=[0.6], algorithm_version="0.1",
                period_start=date(2024, 1, 1), period_end=date(2024, 12, 31))
@@ -539,8 +611,10 @@ MOCK = Evidence(
     terrain=_terrain,
     overall=judge(_flood, _terrain),  # the same judge as the API, so the exported mock JSON is consistent
     location=Location(search_km=SEARCH_KM, osm_date="2026-12-01", nearest=_nearest,
-                      residential=judge_residential(_nearest), industrial=judge_industrial(_nearest)),
+                      residential=judge_residential(_nearest), industrial=judge_industrial(_nearest),
+                      solar=judge_solar_location(_nearest)),
     likelihood=likelihood(_flood, _terrain, _ground),
+    solar=judge_solar(Slope(status="measured", median_pct=2.6, steep_pct=3.4, facing="S"), 0.8, 0.0),
 )
 
 
@@ -548,8 +622,10 @@ MOCK = Evidence(
 def evidence(polygon: Polygon) -> Evidence:
     # Everything is read under the plot; overall is judged from its flood and terrain.
     layers = {"terrain": terrain(polygon), "flood": flood(polygon), "ground": ground(polygon)}
-    return Evidence(**layers, plot=plot(polygon), overall=judge(layers["flood"], layers["terrain"]),
-                    location=location(polygon), likelihood=likelihood(layers["flood"], layers["terrain"], layers["ground"]))
+    size = plot(polygon)
+    return Evidence(**layers, plot=size, overall=judge(layers["flood"], layers["terrain"]), location=location(polygon),
+                    likelihood=likelihood(layers["flood"], layers["terrain"], layers["ground"]),
+                    solar=judge_solar(slope(polygon), size.area_ha, layers["flood"].water_fraction))
 
 
 # --- Flood map: where on the plot, date by date -------------------------------------------------------------------
