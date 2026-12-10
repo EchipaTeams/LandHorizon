@@ -67,6 +67,7 @@ const LABEL_W = 310
 // The flood map's map layers; its water is drawn over the map (Water.ts)
 const FM_LAYERS = ['fm-not-seen', 'fm-lake']
 const FM_SOURCES = FM_LAYERS
+const SQUARE_LAYERS = ['similar-fill', 'similar-line', 'similar-pin', 'similar-num']
 const NONE: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 /** Grey hatching for the parts no pass could see: unknown, never dry (the report's hatch, as a map pattern) */
 function hatch() {
@@ -443,8 +444,9 @@ export function PlotMap({
     frameSquares: frame,
     async snapshot(plot) {
       const m = map.current!
-      // The PDF caption explains the outline only: no water on the photo
-      for (const id of FM_LAYERS) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', 'none')
+      // The PDF caption explains the outline only: no water and no better-plot squares on the photo
+      const hidden = [...FM_LAYERS, ...SQUARE_LAYERS].filter((id) => m.getLayer(id))
+      for (const id of hidden) m.setLayoutProperty(id, 'visibility', 'none')
       // Frame the plot and every note, so the notes end up in the PDF too
       const lons = [...plot.coordinates[0].map((p) => p[0]), ...notes.current.map((n) => n.lon)]
       const lats = [...plot.coordinates[0].map((p) => p[1]), ...notes.current.map((n) => n.lat)]
@@ -452,7 +454,7 @@ export function PlotMap({
       await new Promise((r) => (m.once('idle', r), m.triggerRepaint()))
       // Read the canvas inside a render event: WebGL clears it afterwards (no preserveDrawingBuffer needed)
       const image = await new Promise<string>((r) => (m.once('render', () => r(m.getCanvas().toDataURL('image/jpeg', 0.9))), m.triggerRepaint()))
-      for (const id of FM_LAYERS) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', 'visible')
+      for (const id of hidden) m.setLayoutProperty(id, 'visibility', 'visible')
       return image
     },
     showFloods(fm, plot) {

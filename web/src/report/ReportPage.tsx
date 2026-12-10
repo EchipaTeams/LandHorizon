@@ -20,6 +20,7 @@ import { at, card, outlineBtn } from './ui'
 type Check = { at: 'idle' } | { at: 'loading' } | { at: 'error'; message: string } | { at: 'done'; report: Report; saved: boolean }
 type View = 'check' | 'samples' | 'help' | 'reports'
 
+const samePlot = (a: Polygon, b: Polygon) => JSON.stringify(a.coordinates) === JSON.stringify(b.coordinates)
 const NO_SQUARES: Square[] = [] // one array, so the map doesn't redraw on every render
 
 const ZOOM_NOTICE = 'Zoom in until you can see your field, then draw. Searching a village takes you there.'
@@ -78,6 +79,10 @@ export function ReportPage() {
   const viewing = browsing && found && plot === found[browsing.index]?.polygon ? browsing : null
   const similarState = similar && similar.for === (viewing ? viewing.from.report : report) ? similar.state : null
   const squares = similarState?.at === 'done' ? similarState.squares : NO_SQUARES
+  // The way back above the panel. A finished square's report has its own; a running, cancelled or failed one has only this.
+  const back = viewing
+    ? check.at !== 'done' && { label: 'Back to your plot', go: backToPlot }
+    : previous && !(plot && samePlot(previous.report.plot, plot)) && { label: 'Back to previous plot', go: backToPrevious }
 
   useEffect(() => {
     fetch('/sample-plots.geojson')
@@ -116,12 +121,13 @@ export function ReportPage() {
     }
   }
 
-  /** Leaving a finished report for another plot (drawn, recent, sample, shared, saved): keep it as the previous plot.
-   *  next: the plot being opened; the same plot again keeps nothing. Squares don't come through here (they have their own back). */
+  /** Leaving a finished report for another plot (drawn, recent, sample, shared, saved) or clearing it: keep it as the
+   *  previous plot. Leaving a square whose check didn't finish keeps the plot it was found for.
+   *  next: the plot being opened; the same plot again keeps nothing. Opening a square doesn't come through here. */
   function keepPrevious(next?: Polygon) {
-    if (check.at !== 'done') return
-    if (next && JSON.stringify(next.coordinates) === JSON.stringify(check.report.plot.coordinates)) return
-    setPrevious({ report: check.report, saved: check.saved })
+    const left = check.at === 'done' ? { report: check.report, saved: check.saved } : viewing?.from
+    if (!left || (next && samePlot(next, left.report.plot))) return
+    setPrevious(left)
   }
 
   /** Back to the previous plot. The plot left now becomes the previous one, so going back and forth works. */
@@ -139,6 +145,7 @@ export function ReportPage() {
   }
 
   function clear() {
+    keepPrevious()
     map.current?.clear()
     setTool(null)
     setPlot(null)
@@ -416,11 +423,11 @@ export function ReportPage() {
 
           {/* The report column */}
           <aside className="flex min-h-0 flex-col">
-            {previous && view === 'check' && !viewing && (
+            {back && view === 'check' && (
               <div className="shrink-0 px-2 pt-4">
-                <button type="button" onClick={backToPrevious} className={`${outlineBtn} w-full`}>
+                <button type="button" onClick={back.go} className={`${outlineBtn} w-full`}>
                   <ArrowLeft weight="bold" className="size-4" aria-hidden="true" />
-                  Back to previous plot
+                  {back.label}
                 </button>
               </div>
             )}
