@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNo
 import { ArrowDown, ArrowLeft, ArrowUpRight, CaretDown, MagnifyingGlass, Waves } from '@phosphor-icons/react'
 import {
   ANSWERS, day, floodGrid, formatHa, formatKm, groundNote, heightGain, locationShort, locationVerdict, meaning, noSimilar, SIMILAR_INTRO,
-  SIMILAR_MAX_HA, solarShort, squareAnswers, statusOf, TRACKS, upper, verdict, VERDICT_LABEL, type Answer, type AnswerId, type Evidence, type Location,
+  SIMILAR_MAX_HA, solarShort, squareAnswers, statusOf, TRACKS, upper, type Answer, type AnswerId, type Evidence, type Location,
   type Square, type Status,
 } from '../api/display'
 import { Fold, StatusChip } from './Bits'
