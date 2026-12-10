@@ -1,11 +1,10 @@
-import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { distance, fromRuler, isCustom, KIND, LIMITS, locationVerdict, nudge, onRuler, TRACKS, upper, type Location, type Nearest, type Rule, type Track } from '../api/display'
 import { Fold } from './Bits'
 
 /** The limits the user may have moved, per track; LIMITS until they do */
 export type Limits = Record<Track, Rule[]>
 
-const CHIP = { not_flagged: 'Not flagged', flagged: 'Flagged', incomplete: 'Unknown' } as const // for the PDF's words
 const hatch = 'bg-[repeating-linear-gradient(135deg,#e8e2d2_0_3px,transparent_3px_6px)]'
 const limitText = (r: Rule) => `${r.side === 'max' ? 'within' : 'at least'} ${r.km} km`
 
@@ -179,34 +178,5 @@ function Ruler({ n, rule, searchKm, order, onLimit }: { n: Nearest | undefined; 
       />
       <span className="sr-only">{n ? `${distance(n, searchKm)}, ${broken ? 'past' : d === null ? 'not judged against' : 'inside'} the limit` : ''}</span>
     </div>
-  )
-}
-
-/** The PDF's location strip, a few lines so the sheet stays one A4 page. Paper can't be dragged, so each judged kind
- *  says its distance against its limit in words (the API's reasons, without repeating the distance list) */
-export function LocationPrint({ loc, track, limits }: { loc: Location; track: Track | null; limits: Limits }) {
-  const rules = track ? limits[track] : []
-  const v = track && locationVerdict(loc, track, rules)
-  const byKind = new Map(loc.nearest.map((n) => [n.kind, n]))
-  const item = (n: Nearest, r?: Rule) => {
-    const broken = r && n.distance_km !== null && (r.side === 'max' ? n.distance_km > r.km : n.distance_km < r.km)
-    return (
-      <span key={n.kind}>
-        {KIND[n.kind]}{n.name ? ` (${n.name})` : ''} <span className="tabular font-medium text-forest">{distance(n, loc.search_km)}</span>
-        {r && n.distance_km !== null && `, ${broken ? (r.side === 'max' ? 'over' : 'under') : r.side === 'max' ? 'within' : 'at least'} ${r.km} km`}
-      </span>
-    )
-  }
-  const join = (xs: ReactNode[]) => xs.flatMap((x, i) => (i ? [' · ', x] : [x]))
-  return (
-    <section className="mt-2 break-inside-avoid border-t border-forest/15 pt-1.5 text-[0.6875rem] leading-snug text-ink-soft">
-      <span className="font-medium text-forest">
-        Location{v ? ` for ${TRACKS[track!].toLowerCase()}: ${CHIP[v.status]}${isCustom(rules, track!) ? " (custom limits, not LandHorizon's standard ones)" : ''}.` : ': not judged, no use was picked.'}
-      </span>{' '}
-      {join(rules.flatMap((r) => (byKind.get(r.kind) ? [item(byKind.get(r.kind)!, r)] : [])))}
-      {track ? '. Also nearby: ' : ''}
-      {join(loc.nearest.filter((n) => !rules.some((r) => r.kind === n.kind)).map((n) => item(n)))}. Straight-line distances, not by road. Map
-      data © OpenStreetMap contributors{loc.osm_date ? `, ${loc.osm_date}` : ''}.
-    </section>
   )
 }
