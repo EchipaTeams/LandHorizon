@@ -17,6 +17,7 @@ const ev = (f: Partial<Evidence['flood']> = {}, hand: number | null = 4, terrain
   terrain: { status: hand == null ? 'unknown' : 'measured', hand_m: hand },
   overall: { status: 'not_flagged', reasons: [], flood: ok, terrain: terrainVerdict },
   location: { search_km: 50, osm_date: null, nearest: [], residential: ok, industrial: ok },
+  likelihood: { flood: { level: 'low', reasons: [] }, ground: { level: 'unknown', reasons: [] } },
 }) as Evidence
 
 test('flood: no water only when flooded_fraction is 0', () => {
@@ -143,6 +144,15 @@ test('location: the ruler is a log scale from 0.1 km to the search radius, and a
   for (const km of [0.5, 3, 5, 25, 30]) assert.equal(fromRuler(onRuler(km, 50), 50), km)
   assert.deepEqual([nudge(0.5, 1, 50), nudge(0.9, 1, 50), nudge(1, -1, 50), nudge(9.5, 1, 50), nudge(49, 1, 50), nudge(0.1, -1, 50)], [0.6, 1, 0.9, 10, 49, 0.1])
   assert.equal(fromRuler(1, 50), 49) // a limit at the search radius could never be broken (api/main.py asserts the same)
+})
+
+test('likelihood: reports without it load, a malformed one is refused', () => {
+  const good = ev()
+  assert.ok(isEvidence(good) && isEvidence(mock))
+  assert.ok(isEvidence({ ...good, likelihood: undefined })) // saved before 10 Dec 2026
+  assert.ok(!isEvidence({ ...good, likelihood: {} }))
+  assert.ok(!isEvidence({ ...good, likelihood: { ...good.likelihood, flood: { level: 'toString', reasons: [] } } }))
+  assert.ok(!isEvidence({ ...good, likelihood: { ...good.likelihood, ground: { level: 'low', reasons: [1] } } }))
 })
 
 test('location: saved reports are checked like the rest of the answer', () => {

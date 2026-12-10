@@ -499,6 +499,52 @@ def test_judge():
     assert main.judge(dry, main.Terrain(status="unknown", hand_m=13.7)).status == "incomplete"
 
 
+def test_likelihood_flood():
+    def flood(dates, crop=None, status="measured", start=2015, end=2025):  # 11 years on record by default
+        return main.Flood(status=status, observed_fraction=1.0, water_fraction=0.0, flood_dates=dates, n_passes=212,
+                          flooded_fraction=0.1, cropland_share=crop or [0.0] * len(dates), algorithm_version="x",
+                          period_start=date(start, 1, 1), period_end=date(end, 12, 31))
+    in_years = lambda n: [date(2015 + i, 5, 1) for i in range(n)]
+    high_t, low_t, no_t = (main.Terrain(status="measured", hand_m=13.7), main.Terrain(status="measured", hand_m=10.0),
+                           main.Terrain(status="unknown", hand_m=None))
+    level = lambda f, t=high_t: main.likelihood_flood(f, t).level
+
+    assert level(flood([])) == "low"
+    assert level(flood(in_years(2))) == "medium" and level(flood(in_years(3))) == "high"  # 3 of 11 is over a quarter
+    assert level(flood(in_years(2), start=2015, end=2022)) == "high"  # 2 of 8: exactly a quarter is high
+    assert level(flood(in_years(2), start=2015, end=2023)) == "medium"  # 2 of 9
+    assert level(flood([date(2020, 3, 1), date(2020, 3, 2), date(2020, 6, 1)])) == "medium"  # dates in one year count once
+    unseen = main.Flood(**{**flood([]).model_dump(), "status": "unknown", "flooded_fraction": None, "observed_fraction": 0.2})
+    assert level(unseen) == "unknown" and main.likelihood_flood(unseen, high_t).reasons == main.judge_flood(unseen).reasons
+    assert main.likelihood_flood(flood(in_years(3)), high_t).reasons[0] == "water seen in 3 of the 11 years on record, 2015 – 2025"
+    assert main.likelihood_flood(flood([]), high_t).reasons == [
+        "no satellite pass saw water on 5% or more of the plot in the 11 years on record, 2015 – 2025"]
+    # Low and low ground (the limit itself counts), or unknown ground: one more reason, the level stays low.
+    assert "only 10.0 m above the nearest drainage" in main.likelihood_flood(flood([]), low_t).reasons[1]
+    assert "unknown" in main.likelihood_flood(flood([]), no_t).reasons[1]
+    assert main.likelihood_flood(flood([]), low_t).level == main.likelihood_flood(flood([]), no_t).level == "low"
+    assert len(main.likelihood_flood(flood(in_years(3)), low_t).reasons) == 1  # only a low level gets them
+    # Cropland: a year counts when all its dates have 0.5 or more; None is not cropland. Never changes the level.
+    farm = main.likelihood_flood(flood(in_years(3), crop=[0.5, 1.0, None]), high_t)
+    assert farm.level == "high" and "2 of those 3 years rest only on dates" in farm.reasons[1] and "false alarms" in farm.reasons[1]
+    assert main.likelihood_flood(flood(in_years(1), crop=[1.0]), high_t).reasons[1].startswith("that year rests only on dates")
+    assert len(main.likelihood_flood(flood(in_years(3), crop=[0.49, None, 0.0]), high_t).reasons) == 1
+    mixed = flood([date(2020, 3, 1), date(2020, 6, 1)], crop=[1.0, 0.2])  # one date is not cropland: the year isn't farm-only
+    assert len(main.likelihood_flood(mixed, high_t).reasons) == 1
+    # overall is judged as before
+    assert main.judge(flood(in_years(3)), high_t).status == "flagged"
+
+
+def test_likelihood_ground():
+    def level(v, status="measured"):
+        return main.likelihood_ground(main.Ground(status=status, velocity_mm_yr=v, n_cells=4, release="2020-2025"))
+    assert [level(v).level for v in (0.0, 2.0, -2.0, 2.1, -2.1, 5.0, -5.0, 5.1, -5.1)] == [
+        "low", "low", "low", "medium", "medium", "medium", "medium", "high", "high"]
+    assert level(-3.2).reasons == ["the ground is sinking at 3.2 mm a year, EGMS release 2020-2025, 4 squares of 100 m"]
+    assert "rising at 5.1 mm a year" in level(5.1).reasons[0] and "no ground movement measured" in level(0.0).reasons[0]
+    assert level(None, "unknown").level == level(7.0, "unknown").level == "unknown" and "unknown" in level(None, "unknown").reasons[0]
+
+
 # --- Similar plots ------------------------------------------------------------------------------------------------
 
 def candidate(id, lon, **changes):

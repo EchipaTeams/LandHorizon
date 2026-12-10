@@ -277,6 +277,9 @@ const isVerdict = (x: unknown) => obj(x) && strings(x.reasons) && typeof x.statu
 /** Old reports have no overall; a new one must hold what the report view reads */
 const isOverall = (o: unknown) => isVerdict(o) && isVerdict((o as Record<string, unknown>).flood) && isVerdict((o as Record<string, unknown>).terrain)
 
+const isLevel = (l: unknown) => obj(l) && strings(l.reasons) && (l.level === 'low' || l.level === 'medium' || l.level === 'high' || l.level === 'unknown')
+const isLikelihood = (l: unknown) => obj(l) && isLevel(l.flood) && isLevel(l.ground)
+
 const isNearest = (n: unknown) =>
   obj(n) && typeof n.kind === 'string' && Object.hasOwn(KIND, n.kind) && (n.name === null || typeof n.name === 'string') && (n.distance_km === null || num(n.distance_km))
 const isLocation = (l: unknown) =>
@@ -303,7 +306,8 @@ export function isEvidence(x: unknown): x is Evidence {
     (t.hand_m === null || num(t.hand_m)) &&
     (f.water_fraction === undefined || num(f.water_fraction)) &&
     (x.overall === undefined || isOverall(x.overall)) &&
-    (x.location === undefined || isLocation(x.location)) // reports saved before 6 Dec 2026 have no location
+    (x.location === undefined || isLocation(x.location)) && // reports saved before 6 Dec 2026 have no location
+    (x.likelihood === undefined || isLikelihood(x.likelihood)) // and those saved before 10 Dec 2026 have no likelihood
   )
 }
 

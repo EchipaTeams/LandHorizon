@@ -82,6 +82,7 @@ export interface components {
             terrain: components["schemas"]["Terrain"];
             overall: components["schemas"]["Overall"];
             location: components["schemas"]["Location"];
+            likelihood: components["schemas"]["Likelihood"];
         };
         /** Flood */
         Flood: {
@@ -201,6 +202,24 @@ export interface components {
             main: string | null;
             /** Cropland Share */
             cropland_share: number | null;
+        };
+        /** LevelVerdict */
+        LevelVerdict: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "low" | "medium" | "high" | "unknown";
+            /** Reasons */
+            reasons: string[];
+        };
+        /**
+         * Likelihood
+         * @description How likely more flooding and more ground movement are, counted from the recorded data (not a forecast).
+         */
+        Likelihood: {
+            flood: components["schemas"]["LevelVerdict"];
+            ground: components["schemas"]["LevelVerdict"];
         };
         /** Location */
         Location: {
