@@ -4,7 +4,7 @@ import { ArrowDown, ArrowLeft, Check as CheckIcon, FilePdf, LinkSimple, MapPin, 
 import { Logo } from '../components/Logo'
 import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isPolygon, LIMITS, MAX_HA, tooLarge, TRACKS, type Polygon, type Square, type Track } from '../api/display'
 import { getEvidence, getFloodMap, getSimilar, MOCK, placeName } from '../api/evidence'
-import { currentUser, deleteReport, loadReports, logOut, read, saveReport, write, type Report, type SavedReport } from '../lib/account'
+import { currentUser, deleteReport, loadReports, logOut, read, saveReport, sha256, write, type Report, type SavedReport } from '../lib/account'
 import { DRAW_ZOOM, PlotMap, type Layer, type PlotMapHandle, type Tool } from './PlotMap'
 import { HINTS } from './hints'
 import { MapTopBar, ToolRail, type Recent } from './Toolbar'
@@ -13,6 +13,7 @@ import { FloodPlayer, type Floods } from './Floods'
 import { ArrowButton } from './Buttons'
 import { Help, MyReports, Samples, type Sample } from './Panels'
 import { PrintSheet } from './PrintSheet'
+import type { Lang } from './sheet'
 import { TrackSwitch, type Limits } from './Location'
 import { at, card, outlineBtn } from './ui'
 
@@ -38,7 +39,11 @@ const loadTrack = (): Track | null => {
   return typeof t === 'string' && Object.hasOwn(TRACKS, t) ? (t as Track) : null
 }
 
-/** The Location card's state, shared by step 3, the report and the PDF */
+// The PDF's language, remembered in this browser; Romanian first: surveyors, notaries and town halls here work in it
+const LANG_KEY = 'landhorizon.pdf-lang'
+const LANGS: Record<Lang, string> = { ro: 'Română', en: 'English' }
+
+/** The Location card's state, shared by step 3 and the report */
 export type Use = { track: Track | null; limits: Limits; onTrack: (t: Track) => void; onLimits: (l: Limits) => void }
 
 export function ReportPage() {
@@ -59,7 +64,8 @@ export function ReportPage() {
   const [zoomedIn, setZoomedIn] = useState(false) // at field level: step 1 is done and drawing can start
   const [user, setUser] = useState(currentUser)
   const [reports, setReports] = useState(loadReports)
-  const [print, setPrint] = useState<{ image: string; report: Report } | null>(null)
+  const [print, setPrint] = useState<{ image: string; report: Report; reference: string } | null>(null)
+  const [lang, setLang] = useState<Lang>(() => (read<unknown>(LANG_KEY, 'ro') === 'en' ? 'en' : 'ro'))
   const [track, setTrack] = useState(loadTrack)
   const [floods, setFloods] = useState<Floods>({ at: 'off' })
   const floodsReq = useRef<AbortController | null>(null)
@@ -315,18 +321,22 @@ export function ReportPage() {
   async function savePdf(report: Report, saved: boolean) {
     if (!map.current) return
     const image = await map.current.snapshot(report.plot)
-    flushSync(() => setPrint({ image, report: saved ? report : { ...report, at: new Date().toISOString() } }))
+    const at = saved ? report.at : new Date().toISOString()
+    // The same outline on the same day gives the same reference: a name to quote, not a registration number
+    const day = new Date(at).toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' })
+    const reference = `LH-${day.replaceAll('-', '')}-${(await sha256(encodePlot(report.plot))).slice(0, 8).toUpperCase()}`
+    flushSync(() => setPrint({ image, report: { ...report, at }, reference }))
     // The map photo is a fresh image: print once it has loaded, or Chrome prints an empty box (a broken one prints without it)
     await (document.getElementById('print-map') as HTMLImageElement | null)?.decode().catch(() => {})
     const title = document.title
-    document.title = `LandHorizon plot report ${new Date().toISOString().slice(0, 10)}` // default PDF file name
+    document.title = `LandHorizon ${reference}` // default PDF file name
     window.print()
     document.title = title
   }
 
   return (
     <>
-      {print && <PrintSheet {...print} track={track} limits={limits} />}
+      {print && <PrintSheet {...print} lang={lang} />}
       <div className="flex h-dvh flex-col gap-3 bg-cream p-3 text-forest print:hidden lg:gap-4 lg:p-4">
         {/* Same paper bar as the landing nav once it detaches */}
         <header className="flex h-16 shrink-0 items-center justify-between rounded-[14px] border border-forest/10 bg-paper/90 pl-5 pr-2 shadow-[0_8px_30px_-12px_rgba(8,32,25,0.25)]">
@@ -471,6 +481,17 @@ export function ReportPage() {
                     <FilePdf weight="bold" className="size-4" aria-hidden="true" />
                     Save as PDF
                   </button>
+                  <div role="group" aria-label="PDF language" className="col-span-2 flex items-center justify-between text-[0.8125rem] text-ink-soft">
+                    PDF language
+                    <span className="inline-flex rounded-[9px] bg-cream-soft p-0.5 font-medium">
+                      {(Object.keys(LANGS) as Lang[]).map((l) => (
+                        <button key={l} type="button" lang={l} aria-pressed={lang === l} onClick={() => (setLang(l), write(LANG_KEY, l))}
+                          className={`cursor-pointer rounded-[7px] px-2.5 py-1 transition-colors ${lang === l ? 'bg-forest text-on-dark' : 'text-ink-soft hover:text-forest'}`}>
+                          {LANGS[l]}
+                        </button>
+                      ))}
+                    </span>
+                  </div>
                 </div>
               )}
               <p className="text-[0.6875rem] leading-relaxed text-ink-mute">

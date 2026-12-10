@@ -1,61 +1,88 @@
 import { Logo } from '../components/Logo'
-import { ANSWERS, formatHa, periods, statusOf, summary, type Track } from '../api/display'
 import type { Report } from '../lib/account'
-import { AnswerCard, AnswerVisual, DISCLAIMER, OverallVerdict } from './Answers'
-import { LocationPrint, type Limits } from './Location'
-import { longDate } from './ui'
+import { sheet, type Finding, type Lang } from './sheet'
 
-/** The PDF: one A4 page, shown only when printing (Felt's print layout: logo, map, legend, sources) */
-export function PrintSheet({ image, report, track, limits }: { image: string; report: Report; track: Track | null; limits: Limits }) {
-  const { plot, data, place, mock } = report
-  const corners = plot.coordinates[0].slice(0, -1).map(([lon, lat]) => `${lat.toFixed(6)}, ${lon.toFixed(6)}`)
+const h2 = 'font-sans text-[0.8125rem] font-semibold tracking-normal text-forest'
+
+/** The PDF: one A4 page, shown only when printing. Its words are in sheet.ts, in Romanian and English */
+export function PrintSheet({ image, report, lang, reference }: { image: string; report: Report; lang: Lang; reference: string }) {
+  const s = sheet(report, lang, reference)
   return (
-    <div className="hidden bg-white text-forest [print-color-adjust:exact] print:block">
-      <header className="flex items-center justify-between border-b border-forest/15 pb-3">
+    <div lang={lang} className="hidden bg-white text-[0.6875rem] leading-snug text-forest [print-color-adjust:exact] print:block">
+      <header className="flex items-center justify-between border-b border-forest/15 pb-2">
         <Logo className="text-[0.95rem] text-forest" gap="gap-4" />
-        <p className="text-[0.75rem] text-ink-soft">Plot report · {longDate(report.at)}</p>
+        <p className="text-[0.75rem] text-ink-soft">{s.header}</p>
       </header>
-      {mock && (
-        <p className="mt-3 rounded bg-[#b3261e] px-3 py-1.5 text-[0.8125rem] font-semibold text-white">
-          MOCK DATA: not a real answer. This report was made in developer mock mode.
-        </p>
-      )}
-      <div className="mt-3 grid grid-cols-[56mm_1fr] gap-5">
+      {report.mock && <p className="mt-2 rounded bg-[#b3261e] px-3 py-1.5 text-[0.8125rem] font-semibold text-white">{s.mock}</p>}
+      <h1 className="mt-2.5 text-[1.5rem] leading-tight">{s.title}</h1>
+      <p className="mt-1 text-[0.75rem] font-medium">{s.notOfficial}</p>
+
+      <div className="mt-2.5 grid grid-cols-[54mm_1fr] gap-4">
         <figure className="break-inside-avoid">
           {/* Square like the map snapshot, so the plot is never cropped */}
-          <img id="print-map" src={image} alt="Satellite image of the plot with its outline in lime" className="aspect-square w-full rounded-md object-cover" />
-          <figcaption className="mt-1 text-[0.625rem] text-ink-mute">
-            Plot outline in lime. Imagery: Esri, Maxar, Earthstar Geographics (Powered by Esri).
-          </figcaption>
+          <img id="print-map" src={image} alt={s.alt} className="aspect-square w-full rounded-md object-cover" />
+          <figcaption className="mt-1 text-[0.5625rem] text-ink-mute">{s.caption}</figcaption>
         </figure>
         <div>
-          <h1 className="text-[1.75rem] leading-tight">Plot report</h1>
-          <p className="mt-1 text-[0.875rem] text-ink-soft">
-            A plot of <span className="tabular font-medium text-forest">{formatHa(data.plot.area_ha)}</span> {place ? `near ${place}` : 'in the Galați pilot area'}.
-          </p>
-          <p className="mt-4 text-[0.9375rem] leading-relaxed">{summary(data)}</p>
-          <p className="mt-2 text-[0.75rem] font-medium text-green-mid">{periods(data)}</p>
-          <OverallVerdict d={data} className="mt-3 !text-[0.75rem]" />
-          <p className="tabular mt-3 text-[0.625rem] leading-relaxed text-ink-soft">
-            <span className="font-sans font-medium text-forest">Plot corner (lat, lon, WGS84):</span> {corners[0]}
-            {/* Circles and freehand shapes have dozens of corners: one is enough, the PDF must stay one page */}
-            {corners.length > 1 && ` and ${corners.length - 1} more`}
-          </p>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5">
+            {[...s.id, ...s.subject].map(([k, v]) => (
+              <div key={k} className="contents">
+                <dt className="text-ink-soft">{k}</dt>
+                <dd className="tabular font-medium">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <h2 className={`${h2} mt-2.5`}>{s.cornersTitle}</h2>
+          <table className="tabular mt-1 w-full text-left text-[0.625rem]">
+            <thead>
+              <tr className="border-b border-forest/25 text-ink-soft">{s.cornersHead.map((h) => <th key={h} className="py-0.5 pr-2 font-medium">{h}</th>)}</tr>
+            </thead>
+            <tbody>
+              {s.corners.map((row) => (
+                <tr key={row[0]} className="border-b border-forest/10">{row.map((c, i) => <td key={i} className="py-px pr-2">{c}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-1 text-[0.5625rem] text-ink-mute">{s.cornersNote}</p>
         </div>
       </div>
-      <div className="mt-2 grid grid-cols-[1.5fr_1fr_1fr] gap-2.5 text-[0.75rem] [&_article]:!p-3 [&_article]:!shadow-none [&_article]:border [&_article]:border-forest/15 [&_h2]:!text-[0.8125rem] [&_li]:!text-[0.6875rem] [&_p.font-display]:!text-[1.125rem]">
-        {ANSWERS.map(({ id, title, of }) => (
-          <AnswerCard key={id} title={title} a={of(data)} status={statusOf(id, data, of(data))} visual={<AnswerVisual id={id} d={data} />} />
-        ))}
+
+      <h2 className={`${h2} mt-3 border-b border-forest/25 pb-1`}>{s.findingsTitle}</h2>
+      {s.findings.map((f) => <Row key={f.topic} f={f} levelLabel={s.levelLabel} />)}
+      {s.findings.some((f) => f.level) && <p className="mt-1 text-[0.5625rem] text-ink-mute">{s.levelNote}</p>}
+
+      <div className="mt-2.5 grid grid-cols-[2.6fr_1fr] gap-5">
+        <section>
+          <h2 className={h2}>{s.requestsTitle}</h2>
+          <ol className="mt-1 list-decimal pl-4">{s.requests.map((r) => <li key={r}>{r}</li>)}</ol>
+        </section>
+        <section>
+          <h2 className={h2}>{s.surveyorTitle}</h2>
+          <p className="mt-1 text-[0.625rem]">{s.surveyor}</p>
+        </section>
       </div>
-      {data.location && <LocationPrint loc={data.location} track={track} limits={limits} />}
-      <footer className="mt-3 border-t border-forest/15 pt-2 text-[0.5625rem] leading-relaxed text-ink-mute">
-        <span className="font-medium text-forest">{DISCLAIMER}</span> Unknown means the satellites could not measure it
-        here. Contains modified Copernicus Sentinel data and Copernicus Emergency Management Service information (GFM);
-        EGMS © European Union, Copernicus Land Monitoring Service, modified; © ESA WorldCover project 2021 (CC BY 4.0);
-        Copernicus DEM © DLR e.V., Airbus Defence and Space GmbH, provided under COPERNICUS by the EU and ESA; ©
-        OpenStreetMap contributors. Not endorsed by the EU or Copernicus.
+      {s.location && <p className="mt-2 text-[0.625rem] text-ink-soft">{s.location}</p>}
+
+      <footer className="mt-2 border-t border-forest/15 pt-1.5 text-[0.5625rem]">
+        <p className="text-[0.625rem]"><span className="font-semibold">{s.limitsTitle}.</span> {s.limits}</p>
+        <p className="mt-1 text-ink-mute"><span className="font-semibold">{s.sourcesTitle}.</span> {s.sources}</p>
       </footer>
     </div>
+  )
+}
+
+function Row({ f, levelLabel }: { f: Finding; levelLabel: string }) {
+  return (
+    <section className="grid break-inside-avoid grid-cols-[48mm_1fr] gap-4 border-b border-forest/10 py-1">
+      <div>
+        <h3 className="font-sans text-[0.6875rem] font-medium tracking-normal text-ink-soft">{f.topic}</h3>
+        <p className="mt-0.5 text-[0.875rem] font-semibold leading-tight">{f.value}</p>
+        {f.level && <p className="mt-1">{levelLabel}: <span className="font-semibold">{f.level}</span></p>}
+      </div>
+      <div>
+        {f.lines.map((l) => <p key={l} className="tabular">{l}</p>)}
+        <p className="mt-0.5 text-[0.5625rem] text-ink-mute">{f.source}</p>
+      </div>
+    </section>
   )
 }

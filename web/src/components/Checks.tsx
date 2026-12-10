@@ -390,7 +390,7 @@ function AnswerChips({ row }: { row: React.RefObject<HTMLDivElement | null> }) {
 const PLOT_POINTS = '1888,705 2075,740 1445,1330 1262,1312'
 
 /**
- * Desktop (2026-11-27): the four answers shown as the report people get, laid out like the PDF (PrintSheet): header,
+ * Desktop (2026-11-27): the four answers shown as the report people get, laid out like a printed sheet: header,
  * plot photo and summary, then the same cards as the report page. Two columns, the right one starting lower, so it
  * reads as a zigzag rather than a grid of four. Values are the landing's sample plot.
  */
