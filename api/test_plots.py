@@ -165,6 +165,18 @@ def test_water_seen_flooded_keeps_its_flag():
     assert pond["flood_dates"] == ["2023-05-07"]
 
 
+SITE_PLOTS = json.loads((Path(__file__).resolve().parents[1] / "web" / "public" / "sample-plots.geojson").read_text("utf-8"))["features"]
+
+
+@pytest.mark.skipif(not STARTS_BEFORE_2024, reason="2024-only flood file: their flood dates are mostly before 2024")
+@pytest.mark.parametrize("plot", [pytest.param(p, id=p["properties"]["name"]) for p in SITE_PLOTS
+                                  if p["properties"]["expect"] == "flood_and_ground"])
+def test_site_examples_show_both_water_and_moving_ground(plot):
+    """The website's examples that promise both (not among the 29 plots above)."""
+    levels = evidence(plot)["likelihood"]
+    assert levels["flood"]["level"] in ("medium", "high") and levels["ground"]["level"] in ("medium", "high")
+
+
 def table():
     """One line per plot: what the API answers. Run this file as a script to print it."""
     print(f"{'plot':20s} {'ha':>5s}  {'expect':18s} {'flood':8s} {'seen':>5s} {'passes':>6s} {'flooded':>7s} "
