@@ -144,7 +144,7 @@ export function ToolStrip({ tool, hasPlot, locked, recent, history, onTool, onUn
   return (
     <div className="absolute inset-x-3 bottom-[calc(var(--peek,180px)+10px)] z-10 flex flex-col items-start gap-2 transition-[bottom] duration-500 ease-(--ease-out-expo) lg:hidden">
       {more && (
-        <div role="group" aria-label="More tools" style={{ '--y': '10px' } as CSSProperties} className={`lh-in w-full max-w-[330px] p-1.5 ${pill}`}>
+        <div role="group" aria-label="More tools" style={{ '--y': '10px' } as CSSProperties} className={`lh-in w-full max-w-[330px] p-1.5 ${pill} !bg-paper`}>
           <div className="grid grid-cols-5 gap-0.5">
             {SHAPES.map((s) => (
               <RailButton key={s.id} icon={s.icon} label={s.label === 'Rectangle' ? 'Box' : s.label} aria={`Draw a ${s.label.toLowerCase()}`} active={tool === s.id} disabled={locked} onClick={pick(() => toggle(s.id))} />

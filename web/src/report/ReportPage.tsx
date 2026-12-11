@@ -369,11 +369,11 @@ export function ReportPage() {
   // Share and save: under the panel on desktop, on the report's last page on a phone
   const actions = check.at === 'done' && view === 'check' && (
     <div style={at(300)} className="lh-fade mb-2.5 grid grid-cols-2 gap-2.5">
-      <button type="button" onClick={copyLink} className={outlineBtn}>
+      <button type="button" onClick={copyLink} className={`${outlineBtn} whitespace-nowrap max-lg:px-3`}>
         {copied ? <CheckIcon weight="bold" className="size-4" aria-hidden="true" /> : <LinkSimple weight="bold" className="size-4" aria-hidden="true" />}
         {copied ? 'Link copied' : 'Copy link'}
       </button>
-      <button type="button" onClick={() => savePdf(check.report, check.saved)} className={outlineBtn}>
+      <button type="button" onClick={() => savePdf(check.report, check.saved)} className={`${outlineBtn} whitespace-nowrap max-lg:px-3`}>
         <FilePdf weight="bold" className="size-4" aria-hidden="true" />
         Save as PDF
       </button>
@@ -382,7 +382,7 @@ export function ReportPage() {
         <span className="inline-flex rounded-[9px] bg-cream-soft p-0.5 font-medium">
           {(Object.keys(LANGS) as Lang[]).map((l) => (
             <button key={l} type="button" lang={l} aria-pressed={lang === l} onClick={() => (setLang(l), write(LANG_KEY, l))}
-              className={`cursor-pointer rounded-[7px] px-2.5 py-1 transition-colors max-lg:px-3.5 max-lg:py-2.5 ${lang === l ? 'bg-forest text-on-dark' : 'text-ink-soft hover:text-forest'}`}>
+              className={`cursor-pointer rounded-[7px] px-2.5 py-1 transition-colors max-lg:min-h-11 max-lg:px-3.5 max-lg:py-2.5 ${lang === l ? 'bg-forest text-on-dark' : 'text-ink-soft hover:text-forest'}`}>
               {LANGS[l]}
             </button>
           ))}
@@ -402,7 +402,7 @@ export function ReportPage() {
   const column = (
     <>
       {back && view === 'check' && (
-        <div className="shrink-0 px-2 pt-4 max-lg:px-4 max-lg:pt-0">
+        <div className="shrink-0 px-2 pt-4 max-lg:px-4 max-lg:pb-3 max-lg:pt-0">
           <button type="button" onClick={back.go} className={`${outlineBtn} w-full max-lg:h-11`}>
             <ArrowLeft weight="bold" className="size-4" aria-hidden="true" />
             {back.label}
@@ -588,8 +588,8 @@ export function ReportPage() {
               highlight={hovered ?? (viewing ? squares[viewing.index].id : null)}
               onSquare={openSquare}
               plotLabel={viewing ? `Better plot ${viewing.index + 1}` : undefined}
-              // 120: the tool strip and the map credits above the sheet
-              inset={phone ? { top: 76, bottom: peek + 120 } : undefined}
+              // 130: the tool strip and the map credits above the sheet
+              inset={phone ? { top: 76, bottom: peek + 130 } : undefined}
             />
             {/* The hero's shade: darker top and bottom edges so the paper controls sit calmly on the photo */}
             <div
@@ -663,7 +663,7 @@ function PhoneMenu({ view, onView, onClose, layer, onLayer, user, onLogOut }: {
           Map
           <span className="inline-flex rounded-[9px] bg-cream-soft p-0.5 text-[0.875rem] font-medium">
             {(['satellite', 'map'] as const).map((l) => (
-              <button key={l} type="button" onClick={() => onLayer(l)} aria-pressed={layer === l} className={`cursor-pointer rounded-[7px] px-3.5 py-2.5 capitalize transition-colors ${layer === l ? 'bg-forest text-on-dark' : 'text-ink-soft'}`}>
+              <button key={l} type="button" onClick={() => onLayer(l)} aria-pressed={layer === l} className={`min-h-11 cursor-pointer rounded-[7px] px-3.5 py-2.5 capitalize transition-colors ${layer === l ? 'bg-forest text-on-dark' : 'text-ink-soft'}`}>
                 {l}
               </button>
             ))}
@@ -735,7 +735,7 @@ function Reading({ plot, browsing, onCancel, phone }: { plot: Polygon | null; br
           {stations.map((id, k) => (
             <span key={id} className="relative flex h-[54px] flex-col items-center gap-1 pt-1">
               <span style={{ animationDelay: `${k * 120}ms` }} className="size-[22px] rounded-full bg-cream-soft ring-[1.5px] ring-paper motion-safe:animate-pulse" />
-              <span className="text-[0.71875rem] leading-none tracking-[-0.01em] text-ink-mute/70">{upper(id)}</span>
+              <span className="whitespace-nowrap text-[clamp(0.625rem,3.05vw,0.71875rem)] leading-none tracking-[-0.01em] text-ink-mute/70">{upper(id)}</span>
             </span>
           ))}
         </div>

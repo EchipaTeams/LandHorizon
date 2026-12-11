@@ -346,6 +346,9 @@ function Transect({ stops, summary, end, low }: { stops: Stop[]; summary: string
   const marker = useRef<HTMLSpanElement>(null)
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
   const [i, setI] = useState(0)
+  // How deep the peek reaches: under the tallest page head (question, answer, the flood page's Watch button), the same on
+  // every page so swiping never moves the sheet. A long answer on a narrow phone makes it deeper, never cut.
+  const [depth, setDepth] = useState(120)
   const pages: Stop[] = [...stops, { id: 'summary', short: 'Summary', q: 'What this means for you', answer: summary, status: null, body: end }]
   const n = pages.length
 
@@ -359,7 +362,11 @@ function Transect({ stops, summary, end, low }: { stops: Stop[]; summary: string
     }
     onScroll()
     p.addEventListener('scroll', onScroll, { passive: true })
-    return () => p.removeEventListener('scroll', onScroll)
+    const heads = [...p.querySelectorAll<HTMLElement>('[data-head]')]
+    const measure = () => setDepth(Math.ceil(Math.max(...heads.map((h) => h.offsetTop + h.offsetHeight))))
+    const ro = new ResizeObserver(measure)
+    heads.forEach((h) => ro.observe(h))
+    return () => (p.removeEventListener('scroll', onScroll), ro.disconnect())
   }, [])
 
   const go = (k: number, focus = false) => {
@@ -398,7 +405,7 @@ function Transect({ stops, summary, end, low }: { stops: Stop[]; summary: string
               className="relative flex h-[54px] cursor-pointer flex-col items-center gap-1 pt-1 outline-offset-[-2px]"
             >
               <StationDot status={s.status} end={k === n - 1} />
-              <span className={`text-[0.71875rem] leading-none tracking-[-0.01em] transition-colors duration-200 ${on ? 'font-semibold text-forest' : 'font-medium text-ink-mute'}`}>{s.short}</span>
+              <span className={`text-[clamp(0.625rem,3.05vw,0.71875rem)] leading-none tracking-[-0.01em] whitespace-nowrap transition-colors duration-200 ${on ? 'font-semibold text-forest' : 'font-medium text-ink-mute'}`}>{s.short}</span>
               {s.status && <span className="sr-only">: {LABEL[s.status]}</span>}
             </button>
           )
@@ -408,7 +415,7 @@ function Transect({ stops, summary, end, low }: { stops: Stop[]; summary: string
       {/* The sheet's peek ends at the same depth on every page (the flood page's Watch button fits), so swiping between
           stations never moves the sheet. The loading view puts it at the same depth, so nothing moves when answers land */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <span data-peek-end aria-hidden="true" className={`pointer-events-none absolute inset-x-0 ${low ? 'top-0' : 'top-[120px]'}`} />
+      <span data-peek-end={low ? 0 : depth} aria-hidden="true" className="pointer-events-none absolute inset-x-0" style={{ top: low ? 0 : depth }} />
       <div ref={pager} className="swipe-row flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
         {pages.map((s, k) => (
           <div
@@ -417,8 +424,9 @@ function Transect({ stops, summary, end, low }: { stops: Stop[]; summary: string
             id={`page-${s.id}`}
             aria-labelledby={`station-${s.id}`}
             inert={k !== i}
-            className="w-full shrink-0 snap-start snap-always overflow-y-hidden overscroll-y-contain px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] group-data-[open=false]/sheet:touch-pan-x group-data-[open=true]/sheet:overflow-y-auto"
+            className="relative w-full shrink-0 snap-start snap-always overflow-y-hidden overscroll-y-contain px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] group-data-[open=false]/sheet:touch-pan-x group-data-[open=true]/sheet:overflow-y-auto"
           >
+            <div data-head className="relative">
             <div className="mt-1 flex min-h-[78px] items-start gap-3 border-t border-forest/10 pt-3">
               <h2 className="min-w-0 flex-1 font-sans text-[1rem] font-medium tracking-normal">
                 <span className="block text-[0.8125rem] font-normal text-ink-mute">{s.q}</span>
@@ -429,6 +437,7 @@ function Transect({ stops, summary, end, low }: { stops: Stop[]; summary: string
               {s.status && <span className="pt-0.5"><StatusChip status={s.status} /></span>}
             </div>
             {s.extra && <div className="-mx-4">{s.extra}</div>}
+            </div>
             <div className={k === n - 1 ? '' : 'border-t border-forest/10 pt-1'}>{s.body}</div>
           </div>
         ))}

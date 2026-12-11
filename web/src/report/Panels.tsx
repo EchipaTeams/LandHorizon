@@ -32,7 +32,7 @@ export function Samples({ samples, onPick, onBack }: { samples: Sample[]; onPick
     <>
       <BackLink onClick={onBack} />
       <h1 className="lh-in mt-3 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">Example plots</h1>
-      <p style={at(80, 8)} className="lh-in mt-3 text-ink-soft">Places around Galați, grouped by what the satellite records show. Click one to check it.</p>
+      <p style={at(80, 8)} className="lh-in mt-3 text-ink-soft">Places around Galați, grouped by what the satellite records show. Pick one to check it.</p>
       {groups.filter(([, list]) => list.length > 0).map(([label, list], k) => (
         <section key={label} style={at(150 + k * 50, 10)} className="lh-in mt-6">
           <h2 className="font-sans text-[0.9375rem] font-medium tracking-normal text-ink-soft">{label}</h2>

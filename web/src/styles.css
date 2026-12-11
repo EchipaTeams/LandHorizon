@@ -599,7 +599,7 @@
 /* Phones (plot page): the map fills the screen under the sheet. The credits sit above the sheet and the tool strip;
    pinch zooms, so no zoom buttons; the scale would sit under the tools (the plot's callout gives its size). */
 .lh-phone-map .maplibregl-ctrl-bottom-right {
-  bottom: calc(var(--peek, 180px) + 76px);
+  bottom: calc(var(--peek, 180px) + 90px);
   transition: bottom 500ms var(--ease-out-expo);
 }
 .lh-phone-map .maplibregl-map .maplibregl-ctrl-bottom-right .maplibregl-ctrl {

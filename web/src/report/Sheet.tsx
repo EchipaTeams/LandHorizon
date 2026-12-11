@@ -99,7 +99,7 @@ export function Sheet({ open, onOpen, onPeek, children }: { open: boolean; onOpe
         onClick={() => onOpen(!open)}
         aria-expanded={open}
         aria-label={open ? 'Show the map' : 'Show the whole report'}
-        className="grid h-7 w-full shrink-0 cursor-grab touch-none place-items-center rounded-t-[22px]"
+        className="relative z-[1] -mb-4 grid h-11 w-full shrink-0 cursor-grab touch-none place-items-start justify-center rounded-t-[22px] pt-3"
       >
         <span aria-hidden="true" className={`h-1 w-10 rounded-full transition-colors duration-200 ${open ? 'bg-forest/30' : 'bg-forest/20'}`} />
       </button>

@@ -175,8 +175,13 @@ export function PlotMap({
     const m = map.current!
     const pts = ring.slice(0, -1)
     const east = pts.reduce((a, b) => (b[0] > a[0] ? b : a))
-    const flip = m.project(east as [number, number]).x + LABEL_W > m.getContainer().clientWidth
-    label.current!.setLngLat((flip ? pts.reduce((a, b) => (b[0] < a[0] ? b : a)) : east) as [number, number]).addTo(m)
+    const west = pts.reduce((a, b) => (b[0] < a[0] ? b : a))
+    const right = m.getContainer().clientWidth - m.project(east as [number, number]).x
+    // Its real width once drawn (short while drawing, wider with its button); runs left only when the right is too narrow
+    // and the left has more room
+    const w = labelEl.offsetWidth || LABEL_W
+    const flip = right < w && m.project(west as [number, number]).x > right
+    label.current!.setLngLat((flip ? west : east) as [number, number]).addTo(m)
     return flip
   }
 
@@ -536,7 +541,7 @@ export function PlotMap({
             <span className="relative size-2 shrink-0 rounded-full bg-lime ring-2 ring-forest-deep/40">
               {area.done && <span className="lh-ping absolute inset-0 rounded-full bg-lime" />}
             </span>
-            <span className={`dots-x w-12 shrink-0 text-white/80 ${area.done ? 'lh-draw' : ''}`} style={area.flip ? { transformOrigin: 'right center' } : undefined} />
+            <span className={`dots-x w-12 shrink-0 text-white/80 max-lg:w-6 ${area.done ? 'lh-draw' : ''}`} style={area.flip ? { transformOrigin: 'right center' } : undefined} />
             <div style={{ '--d': '160ms', '--y': '6px' } as CSSProperties} className={`${area.done ? 'lh-in' : ''} max-w-[230px] rounded-[10px] border border-forest/10 bg-paper/95 px-3.5 py-2.5 text-forest shadow-[0_8px_30px_-12px_rgba(8,32,25,0.45)]`}>
               <p className="text-[0.75rem] text-ink-mute">{area.done ? plotLabel : 'Drawing…'}</p>
               <p className="tabular font-display text-[1.5rem] leading-tight">{formatHa(area.ha)}</p>
