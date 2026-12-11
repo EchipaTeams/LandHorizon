@@ -202,7 +202,7 @@ export const formatHa = (ha: number) => (ha < 10 ? `${ha.toFixed(2)} ha` : `${Ma
 export const MAX_HA = 100
 export const tooLarge = (ha: number) => `This plot is ${formatHa(ha)}. The largest plot we check is ${MAX_HA} ha: zoom in and draw just your plot.`
 
-/** The report's three satellite answers, in the order every view shows them (shelves, step 3, My reports) */
+/** The report's three satellite answers, in the order every view shows them (menu, step 3, My reports) */
 export const ANSWERS = [
   // question: what the buyer asks, the card's title on screen
   { id: 'flood', question: 'Has it flooded?', short: 'Flood', of: flood },
@@ -312,6 +312,9 @@ export type Rule = { kind: Kind; km: number; side: 'max' | 'min' }
 
 /** What the user picks, before the check or on the card; the API judges them all, so switching needs no new check */
 export const TRACKS: Record<Track, string> = { residential: 'Homes', industrial: 'Industry', solar: 'Solar' }
+
+/** A track from outside (the browser's storage, the landing's ?use= link), checked */
+export const isTrack = (x: unknown): x is Track => typeof x === 'string' && Object.hasOwn(TRACKS, x)
 
 /** The API's standard limits (RESIDENTIAL_*, INDUSTRIAL_* and SOLAR_* in api/main.py), in the API's order.
  *  shortcut: a copy of the API's constants (Matei OK'd it for the demo, 6 Dec 2026). The test runs judge() with these against

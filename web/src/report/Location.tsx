@@ -27,8 +27,8 @@ export function TrackSwitch({ track, onTrack, small = false }: { track: Track | 
   )
 }
 
-/** The location shelf's detail: the picked track's limits as rulers the user can move, the rest folded below.
- *  The question, the short answer and the verdict sit on the shelf's row (Answers.tsx) */
+/** The location section's detail: the picked track's limits as rulers the user can move, the rest folded below.
+ *  The question, the short answer and the verdict sit above it (Answers.tsx) */
 export function LocationBody({ loc, track, limits, onTrack, onLimits }: {
   loc: Location
   track: Track | null
@@ -36,12 +36,13 @@ export function LocationBody({ loc, track, limits, onTrack, onLimits }: {
   onTrack: (t: Track) => void
   onLimits: (l: Limits) => void
 }) {
-  const rules = track ? limits[track] : []
-  const v = track && locationVerdict(loc, track, rules)
-  const custom = track !== null && isCustom(rules, track)
+  const t = track
+  const rules = t ? limits[t] : []
+  const v = t && locationVerdict(loc, t, rules)
+  const custom = t !== null && isCustom(rules, t)
   const byKind = new Map(loc.nearest.map((n) => [n.kind, n]))
   const others = loc.nearest.filter((n) => !rules.some((r) => r.kind === n.kind))
-  const setRule = (i: number, km: number) => track && onLimits({ ...limits, [track]: rules.map((r, j) => (j === i ? { ...r, km } : r)) })
+  const setRule = (i: number, km: number) => t && onLimits({ ...limits, [t]: rules.map((r, j) => (j === i ? { ...r, km } : r)) })
 
   return (
     <>
@@ -49,14 +50,14 @@ export function LocationBody({ loc, track, limits, onTrack, onLimits }: {
         <span className="text-[0.875rem] text-ink-soft">What will you build?</span>
         <TrackSwitch track={track} onTrack={onTrack} />
       </div>
-      {/* Only a flag or a gap gets words: "All limits met" is already on the shelf's row, and the rulers show it */}
+      {/* Only a flag or a gap gets words: "All limits met" is already in the menu and the card's header, and the rulers show it */}
       {(!v || v.status !== 'not_flagged') && (
         <ul className="mt-3 space-y-1 text-[0.9375rem] leading-snug text-forest">
           {!v ? <li>Pick one to see if this place fits it.</li> : v.reasons.map((r) => <li key={r}>{upper(r)}.</li>)}
         </ul>
       )}
 
-      {track && (
+      {t && (
         <>
           <ul className="mt-4 space-y-3.5">
             {rules.map((r, i) => (
@@ -69,7 +70,7 @@ export function LocationBody({ loc, track, limits, onTrack, onLimits }: {
           <p className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 text-[0.8125rem] text-ink-mute">
             Drag a limit to set your own.
             {custom && (
-              <button type="button" onClick={() => onLimits({ ...limits, [track]: LIMITS[track] })} className="cursor-pointer font-medium text-green-mid underline underline-offset-2 hover:text-forest">
+              <button type="button" onClick={() => onLimits({ ...limits, [t]: LIMITS[t] })} className="cursor-pointer font-medium text-green-mid underline underline-offset-2 hover:text-forest">
                 Back to the standard limits
               </button>
             )}
@@ -78,7 +79,7 @@ export function LocationBody({ loc, track, limits, onTrack, onLimits }: {
       )}
 
       {/* Picked: the kinds the track doesn't judge fold away. Not picked: all seven, nothing else to show */}
-      {track ? (
+      {t ? (
         <Fold label={`Also nearby (${others.length})`}>
           <Rows list={others} searchKm={loc.search_km} />
         </Fold>

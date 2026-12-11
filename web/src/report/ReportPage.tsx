@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowDown, ArrowLeft, Check as CheckIcon, FilePdf, LinkSimple, MapPin, Mountains, SignIn, SolarPanel, Waves } from '@phosphor-icons/react'
 import { Logo } from '../components/Logo'
-import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isPolygon, LIMITS, MAX_HA, tooLarge, TRACKS, type Polygon, type Square, type Track } from '../api/display'
+import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isTrack, isPolygon, LIMITS, MAX_HA, TRACKS, tooLarge, type Track, type Polygon, type Square } from '../api/display'
 import { getEvidence, getFloodMap, getSimilar, MOCK, placeName } from '../api/evidence'
 import { currentUser, deleteReport, loadReports, logOut, read, saveReport, sha256, write, type Report, type SavedReport } from '../lib/account'
 import { DRAW_ZOOM, PlotMap, type Layer, type PlotMapHandle, type Tool } from './PlotMap'
@@ -33,11 +33,17 @@ function loadRecent(): Recent[] {
   return Array.isArray(list) ? list.filter((r): r is Recent => isPolygon(r?.plot) && typeof r.ha === 'number' && typeof r.at === 'string') : []
 }
 
-// What the user will build (Location card): the last pick, in this browser only; nothing until they pick once
+// What the user will build (Location card): the last pick, in this browser only; nothing until they pick once.
+// The landing's audience cards link to /report?use=residential|industrial|solar: that pick wins, and is remembered.
 const TRACK_KEY = 'landhorizon.track'
 const loadTrack = (): Track | null => {
+  const linked = new URLSearchParams(location.search).get('use')
+  if (isTrack(linked)) {
+    write(TRACK_KEY, linked)
+    return linked
+  }
   const t = read<unknown>(TRACK_KEY, null)
-  return typeof t === 'string' && Object.hasOwn(TRACKS, t) ? (t as Track) : null
+  return isTrack(t) ? t : null
 }
 
 // The PDF's language, remembered in this browser; Romanian first: surveyors, notaries and town halls here work in it
@@ -351,7 +357,9 @@ export function ReportPage() {
             <a href="/" className="flex items-center rounded-lg" aria-label="LandHorizon home">
               <Logo className="text-[1.15rem] text-forest" gap="gap-6" />
             </a>
-            <span aria-hidden="true" className="ml-6 mr-3 h-[22px] w-px bg-forest/25" />
+            {/* On "Check a plot" its dot sits 10px from the bar, against 24px from the logo: the bar slides 7px left so both
+                gaps are 17px. One transform on a 1px line, only while it moves, so it costs nothing at rest */}
+            <span aria-hidden="true" className={`ml-6 mr-3 h-[22px] w-px bg-forest/25 transition-transform duration-300 ease-(--ease-out-expo) motion-reduce:transition-none ${view === 'check' ? '-translate-x-[7px]' : ''}`} />
             <ul className="flex items-center gap-3">
               <NavItem active={view === 'check'} onClick={() => setView('check')}>Check a plot</NavItem>
               <NavItem active={view === 'samples'} onClick={() => setView('samples')}>Example plots</NavItem>
@@ -381,7 +389,7 @@ export function ReportPage() {
           </div>
         </header>
 
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_420px] gap-3 lg:gap-4">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_480px] gap-3 lg:gap-4">
           {/* The map in the hero's inset frame */}
           <div className="relative isolate overflow-hidden rounded-(--radius-frame) bg-forest-deep">
             <ToolRail
