@@ -1,13 +1,14 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowDown, ArrowLeft, Check as CheckIcon, FilePdf, LinkSimple, MapPin, Mountains, SignIn, SolarPanel, Waves } from '@phosphor-icons/react'
-import { Logo } from '../components/Logo'
+import { ArrowDown, ArrowLeft, ArrowRight, Check as CheckIcon, FilePdf, LinkSimple, List, MapPin, Mountains, SignIn, SolarPanel, Waves, X } from '@phosphor-icons/react'
+import { Logo, LogoMark } from '../components/Logo'
 import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isTrack, isPolygon, LIMITS, MAX_HA, TRACKS, tooLarge, upper, type Track, type Polygon, type Square } from '../api/display'
 import { getEvidence, getFloodMap, getSimilar, MOCK, placeName } from '../api/evidence'
 import { currentUser, deleteReport, loadReports, logOut, read, saveReport, sha256, write, type Report, type SavedReport } from '../lib/account'
 import { DRAW_ZOOM, PlotMap, type Layer, type PlotMapHandle, type Tool } from './PlotMap'
-import { HINTS } from './hints'
-import { MapTopBar, ToolRail, type Recent } from './Toolbar'
+import { HINTS, TOUCH_HINTS } from './hints'
+import { MapTopBar, PlaceSearch, ToolRail, ToolStrip, type Recent } from './Toolbar'
+import { Sheet } from './Sheet'
 import { answerCard, ReportView, TAB_W, tabCols, tabLook, tabRow, type Browsing, type SimilarState } from './Answers'
 import { FloodPlayer, type Floods } from './Floods'
 import { ArrowButton } from './Buttons'
@@ -15,7 +16,7 @@ import { Help, MyReports, Samples, type Sample } from './Panels'
 import { PrintSheet } from './PrintSheet'
 import type { Lang } from './sheet'
 import { TrackSwitch, type Limits } from './Location'
-import { at, outlineBtn } from './ui'
+import { at, outlineBtn, usePhone } from './ui'
 
 // saved: opened from My reports (shows its date and "Check again") rather than just checked
 type Check = { at: 'idle' } | { at: 'loading' } | { at: 'error'; message: string } | { at: 'done'; report: Report; saved: boolean }
@@ -50,6 +51,8 @@ const loadTrack = (): Track | null => {
 const LANG_KEY = 'landhorizon.pdf-lang'
 const LANGS: Record<Lang, string> = { ro: 'Română', en: 'English' }
 
+const VIEWS: [View, string][] = [['check', 'Check a plot'], ['samples', 'Example plots'], ['help', 'How it works'], ['reports', 'My reports']]
+
 /** The Location card's state, shared by step 3 and the report */
 export type Use = { track: Track | null; limits: Limits; onTrack: (t: Track) => void; onLimits: (l: Limits) => void }
 
@@ -81,6 +84,11 @@ export function ReportPage() {
   // Similar plots belong to the report they were asked for: any other report (a new check) shows none
   const [similar, setSimilar] = useState<{ for: Report; state: NonNullable<SimilarState> } | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
+  // Phones: the sheet over the map (up = reading, down = the map with the sheet's top showing), its peek, the menu
+  const phone = usePhone()
+  const [sheetUp, setSheetUp] = useState(view !== 'check')
+  const [peek, setPeek] = useState(0)
+  const [menu, setMenu] = useState(false)
   // Browsing them: the report they were found for, and which square is open. It lasts while that square is the plot on
   // the map (its check running or done); drawing, editing or opening anything else ends it.
   const [browsing, setBrowsing] = useState<{ from: { report: Report; saved: boolean }; index: number } | null>(null)
@@ -115,6 +123,13 @@ export function ReportPage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [tool])
 
+  /** Phones: the other views are for reading, so the sheet comes up for them */
+  function show(v: View) {
+    setView(v)
+    setMenu(false)
+    setSheetUp(v !== 'check' || check.at === 'done')
+  }
+
   function pickTool(t: Tool | null) {
     // Shapes wait for field level, so a first plot isn't drawn across half the county
     if (t && t !== 'text' && t !== 'edit' && (map.current?.zoom() ?? 0) < DRAW_ZOOM) {
@@ -124,6 +139,7 @@ export function ReportPage() {
     }
     map.current?.setTool(t)
     setTool(t)
+    if (t) setSheetUp(false) // every tool works on the map
     if (t && t !== 'text' && t !== 'edit') {
       keepPrevious()
       setPlot(null)
@@ -168,6 +184,7 @@ export function ReportPage() {
   async function run(p: Polygon) {
     running.current?.abort() // one check at a time: a late answer for the previous plot must never show
     setView('check')
+    setSheetUp(false) // the plot and the answers' first line together
     panel.current?.scrollTo(0, 0)
     if (!insideArea(p)) {
       setCheck({ at: 'error', message: 'This plot is outside the covered area. Draw it inside the Galați pilot area (the clear part of the map).' })
@@ -236,6 +253,7 @@ export function ReportPage() {
     setPlot(r.plot)
     showReport(r, saved)
     setView('check')
+    setSheetUp(false)
     panel.current?.scrollTo(0, 0)
   }
 
@@ -316,6 +334,7 @@ export function ReportPage() {
     const r = await getFloodMap(check.report.plot, ac.signal)
     if (ac.signal.aborted) return
     if (!r.ok) return setFloods({ at: 'error', message: r.message })
+    setSheetUp(false) // the water is on the map
     map.current?.showFloods(r.data, check.report.plot)
     setFloods({ at: 'on', map: r.data, index: 0 })
   }
@@ -347,12 +366,114 @@ export function ReportPage() {
     document.title = title
   }
 
+  // Share and save: under the panel on desktop, on the report's last page on a phone
+  const actions = check.at === 'done' && view === 'check' && (
+    <div style={at(300)} className="lh-fade mb-2.5 grid grid-cols-2 gap-2.5">
+      <button type="button" onClick={copyLink} className={outlineBtn}>
+        {copied ? <CheckIcon weight="bold" className="size-4" aria-hidden="true" /> : <LinkSimple weight="bold" className="size-4" aria-hidden="true" />}
+        {copied ? 'Link copied' : 'Copy link'}
+      </button>
+      <button type="button" onClick={() => savePdf(check.report, check.saved)} className={outlineBtn}>
+        <FilePdf weight="bold" className="size-4" aria-hidden="true" />
+        Save as PDF
+      </button>
+      <div role="group" aria-label="PDF language" className="col-span-2 flex items-center justify-between text-[0.8125rem] text-ink-soft">
+        PDF language
+        <span className="inline-flex rounded-[9px] bg-cream-soft p-0.5 font-medium">
+          {(Object.keys(LANGS) as Lang[]).map((l) => (
+            <button key={l} type="button" lang={l} aria-pressed={lang === l} onClick={() => (setLang(l), write(LANG_KEY, l))}
+              className={`cursor-pointer rounded-[7px] px-2.5 py-1 transition-colors max-lg:px-3.5 max-lg:py-2.5 ${lang === l ? 'bg-forest text-on-dark' : 'text-ink-soft hover:text-forest'}`}>
+              {LANGS[l]}
+            </button>
+          ))}
+        </span>
+      </div>
+    </div>
+  )
+  const credits = (
+    <p className="text-[0.6875rem] leading-relaxed text-ink-mute max-lg:text-[0.75rem]">
+      A screening tool, not a geotechnical study or land survey. Contains modified Copernicus Sentinel data and modified
+      Copernicus Emergency Management Service information (GFM). Data sources are credited on the{' '}
+      <a href="/" className="underline underline-offset-2 hover:text-forest">home page</a>.{' '}
+      <a href="/privacy" className="underline underline-offset-2 hover:text-forest">Privacy</a>
+    </p>
+  )
+  const paged = check.at === 'done' && view === 'check' // the phone report brings its own scrolling (one page per answer)
+  const column = (
+    <>
+      {back && view === 'check' && (
+        <div className="shrink-0 px-2 pt-4 max-lg:px-4 max-lg:pt-0">
+          <button type="button" onClick={back.go} className={`${outlineBtn} w-full max-lg:h-11`}>
+            <ArrowLeft weight="bold" className="size-4" aria-hidden="true" />
+            {back.label}
+          </button>
+        </div>
+      )}
+      <div
+        ref={panel}
+        className={
+          phone
+            ? `min-h-0 flex-1 ${paged ? 'flex flex-col overflow-hidden pt-2' : 'overflow-hidden overscroll-contain px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-1 group-data-[open=true]/sheet:overflow-y-auto'}`
+            : 'min-h-0 flex-1 overflow-y-auto px-2 pb-6 pt-4'
+        }
+      >
+        {view === 'samples' && <Samples samples={samples} onPick={showPlot} onBack={() => show('check')} />}
+        {view === 'help' && <Help onBack={() => show('check')} />}
+        {view === 'reports' && (
+          <MyReports
+            user={user}
+            reports={reports}
+            onOpen={openReport}
+            onPdf={(r) => (openReport(r), savePdf(r, true))}
+            onDelete={(id) => (deleteReport(id), setReports(loadReports()))}
+            onDraw={() => pickTool('polygon')}
+            onBack={() => show('check')}
+          />
+        )}
+        {view === 'check' && (
+          <CheckPanel
+            check={check}
+            plot={plot}
+            tool={tool}
+            zoomedIn={zoomedIn}
+            use={use}
+            floods={floods}
+            onFloods={toggleFloods}
+            onDraw={() => pickTool('polygon')}
+            onStop={() => pickTool(null)}
+            onRun={() => plot && run(plot)}
+            onSamples={() => show('samples')}
+            onCancel={cancel}
+            similar={similarState}
+            onSimilar={() => report && findSimilar(report)}
+            onSquare={openSquare}
+            browsing={viewing && { n: viewing.index + 1, total: squares.length, onBack: backToPlot }}
+            onHover={setHovered}
+            phone={phone}
+            actions={actions}
+            credits={credits}
+          />
+        )}
+      </div>
+      {!phone && (
+        <footer className="shrink-0 border-t border-forest/10 px-2 pt-3">
+          {/* Only once there is a report; share and save stay one click away however far you scroll */}
+          {actions}
+          {credits}
+        </footer>
+      )}
+    </>
+  )
+
   return (
     <>
       {print && <PrintSheet {...print} lang={lang} track={track} />}
-      <div className="flex h-dvh flex-col gap-3 bg-cream p-3 text-forest print:hidden lg:gap-4 lg:p-4">
+      <div
+        style={{ '--peek': `${peek}px` } as CSSProperties}
+        className="relative flex h-dvh flex-col gap-3 overflow-clip bg-cream p-3 text-forest print:hidden max-lg:p-0 lg:gap-4 lg:p-4"
+      >
         {/* Same paper bar as the landing nav once it detaches */}
-        <header className="flex h-16 shrink-0 items-center justify-between rounded-[14px] border border-forest/10 bg-paper/90 pl-5 pr-2 shadow-[0_8px_30px_-12px_rgba(8,32,25,0.25)]">
+        <header className="flex h-16 shrink-0 items-center justify-between rounded-[14px] border border-forest/10 bg-paper/90 pl-5 pr-2 shadow-[0_8px_30px_-12px_rgba(8,32,25,0.25)] max-lg:hidden">
           <nav aria-label="Plot page" className="flex items-center">
             <a href="/" className="flex items-center rounded-lg" aria-label="LandHorizon home">
               <Logo className="text-[1.15rem] text-forest" gap="gap-6" />
@@ -361,10 +482,7 @@ export function ReportPage() {
                 gaps are 17px. One transform on a 1px line, only while it moves, so it costs nothing at rest */}
             <span aria-hidden="true" className={`ml-6 mr-3 h-[22px] w-px bg-forest/25 transition-transform duration-300 ease-(--ease-out-expo) motion-reduce:transition-none ${view === 'check' ? '-translate-x-[7px]' : ''}`} />
             <ul className="flex items-center gap-3">
-              <NavItem active={view === 'check'} onClick={() => setView('check')}>Check a plot</NavItem>
-              <NavItem active={view === 'samples'} onClick={() => setView('samples')}>Example plots</NavItem>
-              <NavItem active={view === 'help'} onClick={() => setView('help')}>How it works</NavItem>
-              <NavItem active={view === 'reports'} onClick={() => setView('reports')}>My reports</NavItem>
+              {VIEWS.map(([v, label]) => <NavItem key={v} active={view === v} onClick={() => setView(v)}>{label}</NavItem>)}
             </ul>
           </nav>
           <div className="flex items-center gap-2">
@@ -389,22 +507,69 @@ export function ReportPage() {
           </div>
         </header>
 
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_480px] gap-3 lg:gap-4">
-          {/* The map in the hero's inset frame */}
-          <div className="relative isolate overflow-hidden rounded-(--radius-frame) bg-forest-deep">
-            <ToolRail
-              tool={tool}
-              hasPlot={plot !== null}
-              locked={check.at === 'loading'}
-              recent={recent}
-              onTool={pickTool}
-              history={steps}
-              onUndo={() => map.current?.undo()}
-              onRedo={() => map.current?.redo()}
-              onClear={clear}
-              onLocate={locate}
-              onRecent={(r) => showPlot(r.plot)}
-            />
+        {phone && (
+          <>
+            {/* Phones: one paper bar over the map. The mark goes home, the search finds the village, the menu holds the rest */}
+            <header className="absolute inset-x-3 top-3 z-[35] flex h-14 items-center gap-1 rounded-[14px] border border-forest/10 bg-paper/95 pl-1 pr-1 shadow-[0_8px_30px_-12px_rgba(8,32,25,0.35)]">
+              <a href="/" aria-label="LandHorizon home" className="grid size-11 shrink-0 place-items-center rounded-lg">
+                <LogoMark className="h-7 w-auto text-green-mid" />
+              </a>
+              <PlaceSearch onPick={(bbox) => (setSheetUp(false), map.current?.fitBounds(bbox))} />
+              {MOCK && <span className="shrink-0 rounded-[5px] bg-[#b3261e] px-1.5 py-1 text-[0.6875rem] font-bold text-white" title="Mock data: not a real answer">MOCK</span>}
+              <button
+                type="button"
+                onClick={() => setMenu(true)}
+                aria-expanded={menu}
+                aria-controls="report-menu"
+                aria-label="Open menu"
+                className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg active:bg-forest/[0.06]"
+              >
+                <List weight="bold" className="size-5" aria-hidden="true" />
+              </button>
+            </header>
+            {notice && (
+              <p role="status" className="lh-fade absolute inset-x-3 top-[76px] z-30 rounded-[12px] border border-forest/10 bg-paper/95 px-3.5 py-2.5 text-[0.875rem] leading-snug text-ink-soft shadow-[0_8px_30px_-12px_rgba(8,32,25,0.35)]">
+                {notice}
+              </p>
+            )}
+            {menu && <PhoneMenu view={view} onView={show} onClose={() => setMenu(false)} layer={layer} onLayer={switchLayer} user={user} onLogOut={() => (logOut(), setUser(null))} />}
+          </>
+        )}
+
+        <div className={phone ? 'contents' : 'grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_480px] gap-3 lg:gap-4'}>
+          {/* The map in the hero's inset frame; on a phone, the whole screen */}
+          <div className={phone ? `lh-phone-map absolute inset-0 isolate overflow-clip bg-forest-deep ${floods.at === 'on' ? 'lh-floods-on' : ''}` : 'relative isolate overflow-hidden rounded-(--radius-frame) bg-forest-deep'}>
+            {phone ? (
+              floods.at !== 'on' && (
+                <ToolStrip
+                  tool={tool}
+                  hasPlot={plot !== null}
+                  locked={check.at === 'loading'}
+                  recent={recent}
+                  onTool={pickTool}
+                  history={steps}
+                  onUndo={() => map.current?.undo()}
+                  onRedo={() => map.current?.redo()}
+                  onClear={clear}
+                  onLocate={locate}
+                  onRecent={(r) => showPlot(r.plot)}
+                />
+              )
+            ) : (
+              <ToolRail
+                tool={tool}
+                hasPlot={plot !== null}
+                locked={check.at === 'loading'}
+                recent={recent}
+                onTool={pickTool}
+                history={steps}
+                onUndo={() => map.current?.undo()}
+                onRedo={() => map.current?.redo()}
+                onClear={clear}
+                onLocate={locate}
+                onRecent={(r) => showPlot(r.plot)}
+              />
+            )}
             <MapTopBar layer={layer} notice={notice} onLayer={switchLayer} onPlace={(bbox) => map.current?.fitBounds(bbox)} />
 
             <PlotMap
@@ -423,11 +588,13 @@ export function ReportPage() {
               highlight={hovered ?? (viewing ? squares[viewing.index].id : null)}
               onSquare={openSquare}
               plotLabel={viewing ? `Better plot ${viewing.index + 1}` : undefined}
+              // 120: the tool strip and the map credits above the sheet
+              inset={phone ? { top: 76, bottom: peek + 120 } : undefined}
             />
             {/* The hero's shade: darker top and bottom edges so the paper controls sit calmly on the photo */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-[5] rounded-[inherit] bg-[linear-gradient(180deg,rgba(8,32,25,0.42)_0%,rgba(8,32,25,0)_20%,rgba(8,32,25,0)_78%,rgba(8,32,25,0.38)_100%)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.07)]"
+              className="pointer-events-none absolute inset-0 z-[5] rounded-[inherit] bg-[linear-gradient(180deg,rgba(8,32,25,0.42)_0%,rgba(8,32,25,0)_20%,rgba(8,32,25,0)_78%,rgba(8,32,25,0.38)_100%)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.07)] max-lg:shadow-none"
             />
             {floods.at === 'on' && <FloodPlayer fm={floods.map} index={floods.index} onIndex={floodIndex} onClose={toggleFloods} />}
             {/* While a check runs, the hero's lime scan sweeps the map */}
@@ -439,87 +606,89 @@ export function ReportPage() {
 
           </div>
 
-          {/* The report column */}
-          <aside className="flex min-h-0 flex-col">
-            {back && view === 'check' && (
-              <div className="shrink-0 px-2 pt-4">
-                <button type="button" onClick={back.go} className={`${outlineBtn} w-full`}>
-                  <ArrowLeft weight="bold" className="size-4" aria-hidden="true" />
-                  {back.label}
-                </button>
-              </div>
-            )}
-            <div ref={panel} className="min-h-0 flex-1 overflow-y-auto px-2 pb-6 pt-4">
-              {view === 'samples' && <Samples samples={samples} onPick={showPlot} onBack={() => setView('check')} />}
-              {view === 'help' && <Help onBack={() => setView('check')} />}
-              {view === 'reports' && (
-                <MyReports
-                  user={user}
-                  reports={reports}
-                  onOpen={openReport}
-                  onPdf={(r) => (openReport(r), savePdf(r, true))}
-                  onDelete={(id) => (deleteReport(id), setReports(loadReports()))}
-                  onDraw={() => pickTool('polygon')}
-                  onBack={() => setView('check')}
-                />
-              )}
-              {view === 'check' && (
-                <CheckPanel
-                  check={check}
-                  plot={plot}
-                  tool={tool}
-                  zoomedIn={zoomedIn}
-                  use={use}
-                  floods={floods}
-                  onFloods={toggleFloods}
-                  onDraw={() => pickTool('polygon')}
-                  onRun={() => plot && run(plot)}
-                  onSamples={() => setView('samples')}
-                  onCancel={cancel}
-                  similar={similarState}
-                  onSimilar={() => report && findSimilar(report)}
-                  onSquare={openSquare}
-                  browsing={viewing && { n: viewing.index + 1, total: squares.length, onBack: backToPlot }}
-                  onHover={setHovered}
-                />
-              )}
-            </div>
-            <footer className="shrink-0 border-t border-forest/10 px-2 pt-3">
-              {/* Only once there is a report; share and save stay one click away however far you scroll */}
-              {check.at === 'done' && view === 'check' && (
-                <div style={at(300)} className="lh-fade mb-2.5 grid grid-cols-2 gap-2.5">
-                  <button type="button" onClick={copyLink} className={outlineBtn}>
-                    {copied ? <CheckIcon weight="bold" className="size-4" aria-hidden="true" /> : <LinkSimple weight="bold" className="size-4" aria-hidden="true" />}
-                    {copied ? 'Link copied' : 'Copy link'}
-                  </button>
-                  <button type="button" onClick={() => savePdf(check.report, check.saved)} className={outlineBtn}>
-                    <FilePdf weight="bold" className="size-4" aria-hidden="true" />
-                    Save as PDF
-                  </button>
-                  <div role="group" aria-label="PDF language" className="col-span-2 flex items-center justify-between text-[0.8125rem] text-ink-soft">
-                    PDF language
-                    <span className="inline-flex rounded-[9px] bg-cream-soft p-0.5 font-medium">
-                      {(Object.keys(LANGS) as Lang[]).map((l) => (
-                        <button key={l} type="button" lang={l} aria-pressed={lang === l} onClick={() => (setLang(l), write(LANG_KEY, l))}
-                          className={`cursor-pointer rounded-[7px] px-2.5 py-1 transition-colors ${lang === l ? 'bg-forest text-on-dark' : 'text-ink-soft hover:text-forest'}`}>
-                          {LANGS[l]}
-                        </button>
-                      ))}
-                    </span>
-                  </div>
-                </div>
-              )}
-              <p className="text-[0.6875rem] leading-relaxed text-ink-mute">
-                A screening tool, not a geotechnical study or land survey. Contains modified Copernicus Sentinel data and modified
-                Copernicus Emergency Management Service information (GFM). Data sources are credited on the{' '}
-                <a href="/" className="underline underline-offset-2 hover:text-forest">home page</a>.{' '}
-                <a href="/privacy" className="underline underline-offset-2 hover:text-forest">Privacy</a>
-              </p>
-            </footer>
-          </aside>
+          {/* The report column; on a phone, the sheet over the map */}
+          {phone ? (
+            <Sheet open={sheetUp} onOpen={setSheetUp} onPeek={setPeek}>
+              {column}
+            </Sheet>
+          ) : (
+            <aside className="flex min-h-0 flex-col">{column}</aside>
+          )}
         </div>
       </div>
     </>
+  )
+}
+
+/** Phones: the plot page's menu, the landing's full-screen sheet ("Menu sheet" in styles.css): the four views as big
+ *  links, then the map style and the account, with the way home at the bottom where the thumb is. Esc or X closes it. */
+function PhoneMenu({ view, onView, onClose, layer, onLayer, user, onLogOut }: {
+  view: View
+  onView: (v: View) => void
+  onClose: () => void
+  layer: Layer
+  onLayer: (l: Layer) => void
+  user: string | null
+  onLogOut: () => void
+}) {
+  const close = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    close.current?.focus()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const row = 'flex h-12 items-center justify-between text-[0.9375rem]'
+  return (
+    <div id="report-menu" role="dialog" aria-modal="true" aria-label="Menu" className="menu-sheet fixed inset-0 z-40 flex flex-col overflow-y-auto bg-paper px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3 text-forest">
+      <div className="flex h-14 items-center justify-between pl-1">
+        <Logo className="text-[1.05rem] text-forest" gap="gap-5" />
+        <button ref={close} type="button" onClick={onClose} aria-label="Close menu" className="grid size-11 cursor-pointer place-items-center rounded-lg active:bg-forest/[0.06]">
+          <X weight="bold" className="size-5" aria-hidden="true" />
+        </button>
+      </div>
+      <ul className="mt-6">
+        {VIEWS.map(([v, label], i) => (
+          <li key={v} style={{ '--i': i } as CSSProperties} className="border-b border-dotted border-forest/30">
+            <button type="button" onClick={() => onView(v)} aria-current={view === v ? 'page' : undefined} className="flex w-full cursor-pointer items-center gap-4 py-4 text-left active:opacity-70">
+              <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${view === v ? 'bg-green-mid' : 'bg-transparent'}`} />
+              <span className="font-display text-[2rem] leading-tight">{label}</span>
+              <ArrowRight weight="bold" className="ml-auto size-5 text-green-mid" aria-hidden="true" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="menu-actions mt-auto pt-10" style={{ '--i': VIEWS.length } as CSSProperties}>
+        <div className={row}>
+          Map
+          <span className="inline-flex rounded-[9px] bg-cream-soft p-0.5 text-[0.875rem] font-medium">
+            {(['satellite', 'map'] as const).map((l) => (
+              <button key={l} type="button" onClick={() => onLayer(l)} aria-pressed={layer === l} className={`cursor-pointer rounded-[7px] px-3.5 py-2.5 capitalize transition-colors ${layer === l ? 'bg-forest text-on-dark' : 'text-ink-soft'}`}>
+                {l}
+              </button>
+            ))}
+          </span>
+        </div>
+        {user && (
+          <div className={`${row} border-t border-forest/10`}>
+            <span className="min-w-0 truncate text-ink-soft">{user}</span>
+            <button type="button" onClick={onLogOut} className="h-11 cursor-pointer px-1 font-medium">Log out</button>
+          </div>
+        )}
+        <div className="mt-4 grid gap-2">
+          {!user && (
+            <a href="/login" className="flex h-14 items-center justify-center gap-2 rounded-lg border border-forest/20 text-[1.0625rem] font-medium active:bg-forest/[0.05]">
+              <SignIn weight="bold" className="size-4" aria-hidden="true" />
+              Log in
+            </a>
+          )}
+          <a href="/" className="flex h-14 items-center justify-center gap-2 rounded-lg border border-forest/20 text-[1.0625rem] font-medium active:bg-forest/[0.05]">
+            <ArrowLeft weight="bold" className="size-4" aria-hidden="true" />
+            Back to home
+          </a>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -527,19 +696,64 @@ export function ReportPage() {
  *  so nothing moves when the answers land. The flood calendar is the loader: the map's lime scan sweeps it too (same
  *  .lh-scan, mounted in the same render, so the two move together). No made-up progress: the server says nothing until
  *  it answers. Reduced motion: no scan, no pulse. */
-function Reading({ plot, browsing, onCancel }: { plot: Polygon | null; browsing: boolean; onCancel: () => void }) {
+function Reading({ plot, browsing, onCancel, phone }: { plot: Polygon | null; browsing: boolean; onCancel: () => void; phone: boolean }) {
   // The real report's tabs; a better plot's report has no Nearby
   const ids = Object.keys(TAB_W).filter((id) => !(browsing && id === 'nearby'))
   const bar = 'rounded-full bg-cream-soft motion-safe:animate-pulse'
+  const calendar = (
+    <div aria-hidden="true" className="relative mt-4 overflow-hidden">
+      <div className="grid grid-cols-[2.5rem_repeat(12,minmax(0,1fr))] gap-1 text-[0.6875rem] text-ink-mute">
+        <span />
+        {'JFMAMJJASOND'.split('').map((m, i) => <span key={i} className="text-center">{m}</span>)}
+        {Array.from({ length: 11 }, (_, r) => (
+          <Fragment key={r}>
+            <span className="h-1.5 w-6 self-center rounded-full bg-cream-soft" />
+            {Array.from({ length: 12 }, (_, c) => <span key={c} className="aspect-square rounded-[1px] bg-cream-soft" />)}
+          </Fragment>
+        ))}
+      </div>
+      <div className="lh-scan absolute inset-y-0 left-0 w-[30%] bg-[linear-gradient(90deg,rgba(197,245,74,0)_0%,rgba(197,245,74,0.35)_80%,rgba(197,245,74,0.8)_100%)]" />
+    </div>
+  )
+  const where = (
+    <p className="flex items-baseline text-[0.875rem] text-ink-mute">
+      {browsing ? 'This square' : 'Your plot'}
+      {plot && <> · <span className="tabular ml-1 font-medium text-forest">{formatHa(areaHa(plot.coordinates[0]))}</span></>}
+      <button type="button" onClick={onCancel} className="ml-auto cursor-pointer font-medium text-green-mid underline underline-offset-2 hover:text-forest max-lg:-my-3 max-lg:py-3">
+        Cancel
+      </button>
+    </p>
+  )
+  // Phone: the transect's shape (stations on the line, the first page's header), each station waiting its turn
+  if (phone) {
+    const stations = [...ids, 'summary']
+    return (
+      <section aria-live="polite" aria-label="Report" className="px-4">
+        {where}
+        <div aria-hidden="true" className="relative -mx-2 mt-2 grid" style={{ gridTemplateColumns: `repeat(${stations.length}, minmax(0, 1fr))` }}>
+          <span className="dots-x absolute top-[14px] text-green-mid/35" style={{ left: `calc(100% / ${stations.length * 2})`, right: `calc(100% / ${stations.length * 2})` }} />
+          {stations.map((id, k) => (
+            <span key={id} className="relative flex h-[54px] flex-col items-center gap-1 pt-1">
+              <span style={{ animationDelay: `${k * 120}ms` }} className="size-[22px] rounded-full bg-cream-soft ring-[1.5px] ring-paper motion-safe:animate-pulse" />
+              <span className="text-[0.71875rem] leading-none tracking-[-0.01em] text-ink-mute/70">{upper(id)}</span>
+            </span>
+          ))}
+        </div>
+        <div className="relative mt-1 min-h-[78px] border-t border-forest/10 pt-3">
+          <span data-peek-end aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[116px]" />
+          <p className="text-[0.8125rem] text-ink-mute">Has it flooded?</p>
+          <h1 className="mt-0.5 text-[1.0625rem] font-sans font-medium tracking-normal">Reading the records…</h1>
+        </div>
+        <div className="border-t border-forest/10 pt-4">
+          {calendar}
+          <p className="mt-3 text-[0.8125rem] text-ink-mute">Sentinel-1 radar passes, ground motion and elevation, for this exact shape.</p>
+        </div>
+      </section>
+    )
+  }
   return (
     <section aria-live="polite" aria-label="Report">
-      <p className="flex items-baseline text-[0.875rem] text-ink-mute">
-        {browsing ? 'This square' : 'Your plot'}
-        {plot && <> · <span className="tabular ml-1 font-medium text-forest">{formatHa(areaHa(plot.coordinates[0]))}</span></>}
-        <button type="button" onClick={onCancel} className="ml-auto cursor-pointer font-medium text-green-mid underline underline-offset-2 hover:text-forest">
-          Cancel
-        </button>
-      </p>
+      {where}
       <h1 className="mt-2 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">Reading the records…</h1>
 
       <div aria-hidden="true" className={tabRow} style={tabCols(ids)}>
@@ -566,19 +780,7 @@ function Reading({ plot, browsing, onCancel }: { plot: Polygon | null; browsing:
           <span aria-hidden="true" className={`block h-3 w-full ${bar}`} />
           <span aria-hidden="true" className={`mt-2.5 block h-3 w-2/5 ${bar}`} />
           {/* The empty calendar, a row per year, with the scan passing over it */}
-          <div aria-hidden="true" className="relative mt-4 overflow-hidden">
-            <div className="grid grid-cols-[2.5rem_repeat(12,minmax(0,1fr))] gap-1 text-[0.6875rem] text-ink-mute">
-              <span />
-              {'JFMAMJJASOND'.split('').map((m, i) => <span key={i} className="text-center">{m}</span>)}
-              {Array.from({ length: 11 }, (_, r) => (
-                <Fragment key={r}>
-                  <span className="h-1.5 w-6 self-center rounded-full bg-cream-soft" />
-                  {Array.from({ length: 12 }, (_, c) => <span key={c} className="aspect-square rounded-[1px] bg-cream-soft" />)}
-                </Fragment>
-              ))}
-            </div>
-            <div className="lh-scan absolute inset-y-0 left-0 w-[30%] bg-[linear-gradient(90deg,rgba(197,245,74,0)_0%,rgba(197,245,74,0.35)_80%,rgba(197,245,74,0.8)_100%)]" />
-          </div>
+          {calendar}
           <p className="mt-3 text-[0.8125rem] text-ink-mute">Sentinel-1 radar passes, ground motion and elevation, for this exact shape.</p>
         </div>
       </div>
@@ -586,7 +788,7 @@ function Reading({ plot, browsing, onCancel }: { plot: Polygon | null; browsing:
   )
 }
 
-function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw, onRun, onSamples, onCancel, similar, onSimilar, onSquare, onHover, browsing }: {
+function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw, onStop, onRun, onSamples, onCancel, similar, onSimilar, onSquare, onHover, browsing, phone, actions, credits }: {
   check: Check
   floods: Floods
   onFloods: () => void
@@ -595,6 +797,7 @@ function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw
   zoomedIn: boolean
   use: Use
   onDraw: () => void
+  onStop: () => void
   onRun: () => void
   onSamples: () => void
   onCancel: () => void
@@ -603,11 +806,15 @@ function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw
   onSquare: (square: Square) => void
   onHover: (id: string | null) => void
   browsing: Browsing | null
+  phone: boolean
+  actions: ReactNode
+  credits: ReactNode
 }) {
+  const hints = phone ? TOUCH_HINTS : HINTS
   // Tools that work on top of a report (notes, edit) explain themselves here too
   const hint = tool && (
-    <p className="mb-5 rounded-[4px] border border-lime-deep/60 bg-lime/20 px-4 py-3 text-[0.9375rem] leading-snug" role="status">
-      {HINTS[tool]} <span className="text-ink-mute">Press Esc when you are done.</span>
+    <p className="mb-5 rounded-[4px] border border-lime-deep/60 bg-lime/20 px-4 py-3 text-[0.9375rem] leading-snug max-lg:mb-2 max-lg:py-2" role="status">
+      {hints[tool]} <span className="text-ink-mute">{phone ? 'Tap the tool again when you are done.' : 'Press Esc when you are done.'}</span>
     </p>
   )
 
@@ -625,10 +832,12 @@ function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw
         // A square's own report shows where it came from instead of a list of its own
         similar={browsing ? undefined : { state: similar, onFind: onSimilar, onOpen: onSquare, onHover }}
         browsing={browsing ?? undefined}
+        phone={phone}
+        actions={actions}
       />
     )
 
-  if (check.at === 'loading') return <Reading plot={plot} browsing={browsing !== null} onCancel={onCancel} />
+  if (check.at === 'loading') return <Reading plot={plot} browsing={browsing !== null} onCancel={onCancel} phone={phone} />
 
   // Live steps: the one you're on is lime, finished ones get a tick
   const drawing = tool !== null && tool !== 'text' && tool !== 'edit'
@@ -637,6 +846,53 @@ function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw
   // A plot over the limit says so at once, instead of offering a check that would be refused
   const ha = plot ? areaHa(plot.coordinates[0]) : 0
   const problem = check.at === 'error' ? check.message : plot && ha > MAX_HA ? tooLarge(ha) : null
+  // Phone: only the step you are on, and its button, show over the map (the sheet's peek); what the report answers is
+  // below, a pull away. Search is in the top bar, the tools are above the sheet.
+  if (phone) {
+    const n = plot ? 3 : found || drawing ? 2 : 1
+    const ready = plot && check.at === 'idle' && ha <= MAX_HA
+    return (
+      <div>
+        {tool === 'text' || tool === 'edit' ? hint : null}
+        <h1 className="sr-only">Check a plot</h1>
+        {problem && (
+          <p role="alert" className="mb-3 rounded-[4px] border border-[#b3261e]/30 bg-[#b3261e]/[0.06] px-3.5 py-2.5 text-[0.9375rem] leading-snug text-[#7a1a14]">
+            {problem}
+          </p>
+        )}
+        <ol key={n} className="lh-in">
+          <Step n={n} state="now" title={['Find your land', 'Draw its outline', 'Check it'][n - 1]} of={3}>
+            {n === 1 ? (
+              'Search a village above, then zoom in until you can see your field. Only the Galați pilot area, inside the dotted line, is covered.'
+            ) : n === 2 ? (
+              drawing ? hints[tool] : 'Tap Draw, then tap each corner of your plot.'
+            ) : (
+              <>
+                Your plot is <span className="tabular font-medium text-forest">{formatHa(ha)}</span>. What will you build?
+                <span className="mt-2 block"><TrackSwitch track={use.track} onTrack={use.onTrack} /></span>
+              </>
+            )}
+          </Step>
+        </ol>
+        <div data-peek-end className="mt-4 flex gap-2.5 [&>*:first-child]:flex-1">
+          {ready ? (
+            <ArrowButton onClick={onRun}>Check this plot</ArrowButton>
+          ) : drawing ? (
+            <button type="button" onClick={onStop} className={`${outlineBtn} h-14`}>Stop drawing</button>
+          ) : (
+            <ArrowButton onClick={onDraw}>{problem ? 'Draw another plot' : 'Start drawing'}</ArrowButton>
+          )}
+          {!plot && !drawing && <button type="button" onClick={onSamples} className={`${outlineBtn} h-14 px-4`}>Examples</button>}
+        </div>
+        <section aria-labelledby="preview-title" className="mt-7 border-t border-forest/10 pt-5">
+          <h2 id="preview-title" className="font-sans text-[0.9375rem] font-medium tracking-normal">What the report answers</h2>
+          <Preview track={use.track} />
+        </section>
+        <div className="mt-6">{credits}</div>
+      </div>
+    )
+  }
+
   // Fills the panel's height so the buttons always sit just above the footer line, on any screen height
   return (
     <div className="flex min-h-full flex-col">
@@ -713,7 +969,7 @@ function Preview({ track }: { track: Track | null }) {
   )
 }
 
-function Step({ n, state, title, children }: { n: number; state: 'done' | 'now' | 'later'; title: string; children: ReactNode }) {
+function Step({ n, state, title, of, children }: { n: number; state: 'done' | 'now' | 'later'; title: string; of?: number; children: ReactNode }) {
   return (
     <li className={`relative flex gap-4 transition-opacity ${state === 'later' ? 'opacity-55' : ''}`} aria-current={state === 'now' ? 'step' : undefined}>
       <span
@@ -724,7 +980,10 @@ function Step({ n, state, title, children }: { n: number; state: 'done' | 'now' 
         {state === 'done' ? <CheckIcon weight="bold" className="size-3.5" aria-label="Done" /> : n}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="font-medium">{title}</p>
+        <p className="font-medium">
+          {title}
+          {of && <span className="tabular ml-2 text-[0.8125rem] font-normal text-ink-mute">{n} of {of}</span>}
+        </p>
         <div className="mt-0.5 text-[0.9375rem] leading-relaxed text-ink-soft">{children}</div>
       </div>
     </li>

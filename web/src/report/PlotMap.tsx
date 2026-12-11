@@ -103,6 +103,7 @@ export function PlotMap({
   highlight,
   onSquare,
   plotLabel = 'Your plot',
+  inset,
 }: {
   ref: Ref<PlotMapHandle>
   onReady: () => void
@@ -118,6 +119,8 @@ export function PlotMap({
   squares: Square[]
   /** The square whose card is hovered in the list */
   highlight: string | null
+  /** Phones: the top bar and the sheet's peek cover the map's edges; framing keeps the plot in the part between them */
+  inset?: { top: number; bottom: number }
   onSquare: (square: Square) => void
   /** The callout's name for the plot on the map: "Better plot 2" when one of the better plots is open */
   plotLabel?: string
@@ -143,6 +146,17 @@ export function PlotMap({
   const water = useRef<ReturnType<typeof createWater>>(null)
   // Bumped when a plot is finished or shown, so its callout draws itself once (not on every edit drag)
   const [drawn, setDrawn] = useState(0)
+  // Phones frame between the top bar and the sheet's peek, with a small margin; desktop keeps its own paddings. Added to
+  // each fit, not set with setPadding: that is a jumpTo, and it would stop a fit already flying to a plot
+  const insetNow = useRef(inset)
+  insetNow.current = inset
+  type Pad = { top: number; bottom: number; left: number; right: number }
+  const pad = (desktop: Pad | number, small: Pad | number = 28): Pad | number => {
+    const i = insetNow.current
+    if (!i) return desktop
+    const s = typeof small === 'number' ? { top: small, bottom: small, left: small, right: small } : small
+    return { ...s, top: s.top + i.top, bottom: s.bottom + i.bottom }
+  }
   // The map's click handler is registered once: it reads the latest squares and callback from here
   const latest = useRef({ squares, onSquare })
   useEffect(() => void (latest.current = { squares, onSquare }))
@@ -168,7 +182,7 @@ export function PlotMap({
     const m = new MapLibre({
       container: box.current!,
       bounds: [W, S, E, N],
-      fitBoundsOptions: { padding: { top: 110, bottom: 60, left: 60, right: 60 } },
+      fitBoundsOptions: { padding: pad({ top: 110, bottom: 60, left: 60, right: 60 }, 16) },
       maxZoom: 19,
       attributionControl: { compact: true },
       style: {
@@ -261,7 +275,7 @@ export function PlotMap({
       // The hero's entrance: the photo settles from a slight zoom
       if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
         m.jumpTo({ zoom: m.getZoom() + 0.6 })
-        m.fitBounds([W, S, E, N], { padding: { top: 110, bottom: 60, left: 60, right: 60 }, duration: 1800, easing: (t) => (t === 1 ? 1 : 1 - 2 ** (-10 * t)) })
+        m.fitBounds([W, S, E, N], { padding: pad({ top: 110, bottom: 60, left: 60, right: 60 }, 16), duration: 1800, easing: (t) => (t === 1 ? 1 : 1 - 2 ** (-10 * t)) })
       }
       onReady()
     })
@@ -342,7 +356,7 @@ export function PlotMap({
     const pts = [...(lastRing.current ?? []), ...squares.flatMap((sq) => sq.polygon.coordinates[0])]
     const lons = pts.map((p) => p[0])
     const lats = pts.map((p) => p[1])
-    map.current!.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: { top: 120, bottom: 70, left: 130, right: 130 }, maxZoom: 16 })
+    map.current!.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: pad({ top: 120, bottom: 70, left: 130, right: 130 }, 40), maxZoom: 16 })
   }
 
   // Similar plots arrive (or go): draw them, then frame the plot and every square together
@@ -436,10 +450,10 @@ export function PlotMap({
       setDrawn((n) => n + 1)
       const lons = plot.coordinates[0].map((p) => p[0])
       const lats = plot.coordinates[0].map((p) => p[1])
-      map.current!.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: 160, maxZoom: 17 })
+      map.current!.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: pad(160, 48), maxZoom: 17 })
     },
     fitBounds(bbox) {
-      map.current!.fitBounds(bbox, { padding: 80, maxZoom: 16 })
+      map.current!.fitBounds(bbox, { padding: pad(80, 24), maxZoom: 16 })
     },
     frameSquares: frame,
     async snapshot(plot) {
@@ -472,8 +486,11 @@ export function PlotMap({
       water.current!.show(fm, plot)
       const lons = plot.coordinates[0].map((p) => p[0])
       const lats = plot.coordinates[0].map((p) => p[1])
-      // The plot right of the date (top left), above the timeline (bottom)
-      m.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: { top: 110, bottom: 200, left: 430, right: 100 }, maxZoom: 17.5 })
+      // The plot right of the date (top left), above the timeline (bottom); on a phone, between the date and the player
+      m.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], {
+        padding: pad({ top: 110, bottom: 200, left: 430, right: 100 }, { top: 120, bottom: 150, left: 24, right: 24 }),
+        maxZoom: 17.5,
+      })
     },
     floodDay(index) {
       water.current!.day(index)
@@ -498,6 +515,7 @@ export function PlotMap({
       <div ref={box} className="size-full" />
       <svg ref={waterSvg} aria-hidden="true" style={{ display: 'none' }} className="pointer-events-none absolute inset-0 size-full" />
       {area &&
+        !(inset && area.done) &&
         createPortal(
           // Like the hero's callouts: the corner pings, the survey line draws out, then the label rises in
           // Flipped (west side): the row runs right-to-left and slides left by its width, so the dot stays on the corner

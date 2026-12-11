@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { ArrowDown, ArrowLeft, ArrowUpRight, MagnifyingGlass, Waves } from '@phosphor-icons/react'
 import {
   ANSWERS, day, floodGrid, formatHa, formatKm, groundNote, heightGain, locationShort, locationVerdict, meaning, noSimilar, SIMILAR_INTRO,
@@ -13,6 +13,7 @@ import { LocationBody } from './Location'
 import { SolarBody } from './Solar'
 import type { Use } from './ReportPage'
 import { at, card, outlineBtn, longDate } from './ui'
+import { gsap, prefersReducedMotion } from '../lib/gsap'
 
 /** The one-line disclaimer (the PDF says the same at more length: sheet.ts) */
 export const DISCLAIMER =
@@ -20,7 +21,7 @@ export const DISCLAIMER =
 
 /** A finished check: a menu of the buyer's questions (a bookmark tab each), and the chosen question's
  *  whole answer under the menu. Flood shows first; nothing needs pressing to read an answer. */
-export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, onDraw, similar, browsing }: {
+export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, onDraw, similar, browsing, phone = false, actions }: {
   report: Report
   saved: boolean
   hint: ReactNode
@@ -33,6 +34,10 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
   similar?: SimilarProps
   /** This report is one of the better plots: where it came from, and the way back */
   browsing?: Browsing
+  /** The phone layout: the answers as stations on a survey line you swipe along (Transect) */
+  phone?: boolean
+  /** Phone: copy link, PDF and its language, which the desktop keeps under the panel; they go on the last page */
+  actions?: ReactNode
 }) {
   const d = report.data
   // While the flood map plays: the date on the map, so the calendar can ring its month
@@ -68,36 +73,74 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
   })
   // Not on a better plot's own report
   if (similar) stops.push({ id: 'nearby', short: 'Nearby', q: 'Are there better plots nearby?', answer: nearbyShort(report, similar.state), status: null, body: <SimilarPlots report={report} {...similar} /> })
+  const where = (
+    <p className="text-[0.875rem] text-ink-mute">
+      {browsing ? 'This square' : 'Your plot'} · <span className="tabular font-medium text-forest">{formatHa(d.plot.area_ha)}</span>
+      {report.place && <> · near {report.place}</>}
+      {report.mock && <span className="ml-2 font-semibold text-[#b3261e]">MOCK</span>}
+    </p>
+  )
+  const again = saved && (
+    <p className="mt-1.5 flex items-center gap-2 text-[0.875rem] text-ink-mute">
+      Saved report, checked on {longDate(report.at)}
+      <button type="button" onClick={onRun} className="cursor-pointer font-medium text-green-mid underline underline-offset-2 hover:text-forest max-lg:py-2">
+        Check again
+      </button>
+    </p>
+  )
+  const banner = browsing && (
+    <p className="mb-4 flex items-center gap-2.5 rounded-[4px] border border-forest/15 bg-paper/60 px-3 py-2 text-[0.875rem] max-lg:mb-2 max-lg:py-1">
+      {/* The same numbered pin as on the map and in the list */}
+      <span aria-hidden="true" className="tabular grid size-6 shrink-0 place-items-center rounded-full border border-forest-deep bg-forest-deep text-[0.75rem] font-semibold text-on-dark">
+        {browsing.n}
+      </span>
+      <span className="font-medium">Better plot {browsing.n} of {browsing.total}</span>
+      <button type="button" onClick={browsing.onBack} className="ml-auto inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium text-green-mid underline underline-offset-2 hover:text-forest max-lg:h-11">
+        <ArrowLeft weight="bold" className="size-3.5" aria-hidden="true" />
+        Back to your plot
+      </button>
+    </p>
+  )
+  const disclaimer = (
+    <p className="mt-5 text-[0.8125rem] leading-relaxed text-ink-mute">
+      {DISCLAIMER} <a href="/privacy" className="underline underline-offset-2 hover:text-forest">Privacy</a>
+    </p>
+  )
+
+  if (phone)
+    return (
+      <section aria-label="Report" className="flex min-h-0 flex-1 flex-col">
+        <div data-grab className="lh-in shrink-0 touch-none px-4">
+          {hint}
+          {banner}
+          {where}
+          {again}
+          <h1 className="sr-only">What the satellites saw</h1>
+        </div>
+        <Transect
+          stops={stops}
+          summary={tally(stops)}
+          end={
+            <>
+              <Meaning d={d} phone />
+              <div className="mt-6 space-y-2.5">
+                {actions}
+                {!browsing && <button type="button" onClick={onDraw} className={`${outlineBtn} w-full`}>Check another plot</button>}
+              </div>
+              {disclaimer}
+            </>
+          }
+        />
+      </section>
+    )
+
   return (
     <section aria-label="Report">
       {hint}
       <div className="lh-in">
-      {browsing && (
-        <p className="mb-4 flex items-center gap-2.5 rounded-[4px] border border-forest/15 bg-paper/60 px-3 py-2 text-[0.875rem]">
-          {/* The same numbered pin as on the map and in the list */}
-          <span aria-hidden="true" className="tabular grid size-6 shrink-0 place-items-center rounded-full border border-forest-deep bg-forest-deep text-[0.75rem] font-semibold text-on-dark">
-            {browsing.n}
-          </span>
-          <span className="font-medium">Better plot {browsing.n} of {browsing.total}</span>
-          <button type="button" onClick={browsing.onBack} className="ml-auto inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium text-green-mid underline underline-offset-2 hover:text-forest">
-            <ArrowLeft weight="bold" className="size-3.5" aria-hidden="true" />
-            Back to your plot
-          </button>
-        </p>
-      )}
-      <p className="text-[0.875rem] text-ink-mute">
-        {browsing ? 'This square' : 'Your plot'} · <span className="tabular font-medium text-forest">{formatHa(d.plot.area_ha)}</span>
-        {report.place && <> · near {report.place}</>}
-        {report.mock && <span className="ml-2 font-semibold text-[#b3261e]">MOCK</span>}
-      </p>
-      {saved && (
-        <p className="mt-1.5 flex items-center gap-2 text-[0.875rem] text-ink-mute">
-          Saved report, checked on {longDate(report.at)}
-          <button type="button" onClick={onRun} className="cursor-pointer font-medium text-green-mid underline underline-offset-2 hover:text-forest">
-            Check again
-          </button>
-        </p>
-      )}
+      {banner}
+      {where}
+      {again}
       <h1 className="mt-2 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">What the satellites saw</h1>
       </div>
 
@@ -109,9 +152,7 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
           <button type="button" onClick={onDraw} className={`${outlineBtn} w-full`}>Check another plot</button>
         </div>
       )}
-      <p className="mt-5 text-[0.8125rem] leading-relaxed text-ink-mute">
-        {DISCLAIMER} <a href="/privacy" className="underline underline-offset-2 hover:text-forest">Privacy</a>
-      </p>
+      {disclaimer}
     </section>
   )
 }
@@ -275,6 +316,126 @@ function Sections({ stops }: { stops: Stop[] }) {
   )
 }
 
+/** The summary station's answer: how many answers found something, and how many the satellites couldn't measure */
+function tally(stops: Stop[]) {
+  const flagged = stops.filter((s) => s.status === 'flagged').length
+  const unknown = stops.filter((s) => s.status === 'incomplete').length
+  return [flagged && `${flagged} flagged`, unknown && `${unknown} unknown`].filter(Boolean).join(' · ') || 'Nothing flagged'
+}
+
+const hatchDot = 'bg-[repeating-linear-gradient(135deg,rgba(13,46,35,0.28)_0_1.5px,transparent_1.5px_4px)]'
+
+/** A station's mark on the survey line: its status at a glance (the desktop tab's "!" when something was found) */
+function StationDot({ status, end }: { status: Status | null; end?: boolean }) {
+  const ring = 'grid size-[22px] place-items-center rounded-full'
+  if (status === 'flagged') return <span className={`${ring} bg-forest text-[0.6875rem] font-bold leading-none text-lime`}>!</span>
+  if (status === 'incomplete') return <span className={`${ring} bg-paper ${hatchDot} ring-1 ring-forest/30`} />
+  if (status === 'not_flagged' || status === 'measured') return <span className={`${ring} bg-paper ring-[1.5px] ring-green-mid`}><span className="size-2 rounded-full bg-green-mid" /></span>
+  return <span className={`${ring} bg-paper ring-[1.5px] ring-forest/30`}>{end && <span className="size-2 rounded-[1.5px] bg-forest" />}</span>
+}
+
+/** Phone: the report as a transect. Every answer is a station on a dotted survey line, its status on its mark, so the
+ *  whole verdict reads at once without opening anything. Under the line, one page per answer, side by side: swipe
+ *  between them (native scroll-snap) or tap a station. The lime marker rides the line with the swipe itself, 1:1 with
+ *  the finger (gsap.quickSetter on scroll, so it also follows a fling or a tap's glide). The last station is the summary:
+ *  what it means, the PDF and the link. Arrow keys, Home and End move between stations, like the desktop tabs. */
+function Transect({ stops, summary, end }: { stops: Stop[]; summary: string; end: ReactNode }) {
+  const pager = useRef<HTMLDivElement>(null)
+  const marker = useRef<HTMLSpanElement>(null)
+  const tabs = useRef<(HTMLButtonElement | null)[]>([])
+  const [i, setI] = useState(0)
+  const pages: Stop[] = [...stops, { id: 'summary', short: 'Summary', q: 'What this means for you', answer: summary, status: null, body: end }]
+  const n = pages.length
+
+  useLayoutEffect(() => {
+    const p = pager.current!
+    const setX = gsap.quickSetter(marker.current, 'xPercent')
+    const onScroll = () => {
+      const at = p.scrollLeft / p.clientWidth
+      setX(at * 100)
+      setI(Math.round(at))
+    }
+    onScroll()
+    p.addEventListener('scroll', onScroll, { passive: true })
+    return () => p.removeEventListener('scroll', onScroll)
+  }, [])
+
+  const go = (k: number, focus = false) => {
+    const p = pager.current!
+    p.scrollTo({ left: k * p.clientWidth, behavior: prefersReducedMotion() ? 'instant' : 'smooth' })
+    if (focus) tabs.current[k]?.focus({ preventScroll: true })
+  }
+  const onKey = (e: KeyboardEvent) => {
+    const to = { ArrowRight: Math.min(n - 1, i + 1), ArrowLeft: Math.max(0, i - 1), Home: 0, End: n - 1 }[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    go(to, true)
+  }
+
+  return (
+    <>
+      <div data-grab role="tablist" aria-label="Report sections" onKeyDown={onKey} className="relative mt-2 grid shrink-0 touch-none px-2" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
+        <span aria-hidden="true" className="dots-x absolute top-[14px] text-green-mid/45" style={{ left: `calc(0.5rem + (100% - 1rem) / ${n * 2})`, right: `calc(0.5rem + (100% - 1rem) / ${n * 2})` }} />
+        {/* One column wide, so xPercent 100 is exactly one station along */}
+        <span ref={marker} aria-hidden="true" className="pointer-events-none absolute left-2 top-0 flex justify-center" style={{ width: `calc((100% - 1rem) / ${n})` }}>
+          <span className="size-[30px] rounded-full bg-lime shadow-[0_4px_12px_-4px_rgba(122,170,20,0.7)]" />
+        </span>
+        {pages.map((s, k) => {
+          const on = k === i
+          return (
+            <button
+              key={s.id}
+              ref={(el) => { tabs.current[k] = el }}
+              type="button"
+              role="tab"
+              id={`station-${s.id}`}
+              aria-selected={on}
+              aria-controls={`page-${s.id}`}
+              tabIndex={on ? 0 : -1}
+              onClick={() => go(k)}
+              className="relative flex h-[54px] cursor-pointer flex-col items-center gap-1 pt-1 outline-offset-[-2px]"
+            >
+              <StationDot status={s.status} end={k === n - 1} />
+              <span className={`text-[0.71875rem] leading-none tracking-[-0.01em] transition-colors duration-200 ${on ? 'font-semibold text-forest' : 'font-medium text-ink-mute'}`}>{s.short}</span>
+              {s.status && <span className="sr-only">: {LABEL[s.status]}</span>}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* The sheet's peek ends at the same depth on every page (the flood page's Watch button fits), so swiping between
+          stations never moves the sheet. The loading view puts it at the same depth, so nothing moves when answers land */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      <span data-peek-end aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[120px]" />
+      <div ref={pager} className="swipe-row flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
+        {pages.map((s, k) => (
+          <div
+            key={s.id}
+            role="tabpanel"
+            id={`page-${s.id}`}
+            aria-labelledby={`station-${s.id}`}
+            inert={k !== i}
+            className="w-full shrink-0 snap-start snap-always overflow-y-hidden overscroll-y-contain px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] group-data-[open=false]/sheet:touch-pan-x group-data-[open=true]/sheet:overflow-y-auto"
+          >
+            <div className="mt-1 flex min-h-[78px] items-start gap-3 border-t border-forest/10 pt-3">
+              <h2 className="min-w-0 flex-1 font-sans text-[1rem] font-medium tracking-normal">
+                <span className="block text-[0.8125rem] font-normal text-ink-mute">{s.q}</span>
+                <span className={`mt-0.5 block text-[1.0625rem] leading-snug text-pretty ${s.status === 'incomplete' ? 'text-ink-soft' : ''}`}>
+                  <Rolling text={s.answer} delay={80} />
+                </span>
+              </h2>
+              {s.status && <span className="pt-0.5"><StatusChip status={s.status} /></span>}
+            </div>
+            {s.extra && <div className="-mx-4">{s.extra}</div>}
+            <div className={k === n - 1 ? '' : 'border-t border-forest/10 pt-1'}>{s.body}</div>
+          </div>
+        ))}
+      </div>
+      </div>
+    </>
+  )
+}
+
 /** An answer's detail: the reason in ink, its chart, then "How we know" (notes + source).
  *  full: a report tab, where the whole detail shows with nothing to open */
 export function AnswerBody({ a, visual, full = false }: { a: Answer; visual?: ReactNode; full?: boolean }) {
@@ -307,14 +468,15 @@ export function AnswerVisual({ id, d, current }: { id: AnswerId; d: Evidence; cu
 
 /** "What this means for you": the plain next steps after the answers (critique 2026-11-25), closing on the on-site
  *  check. The screening-tool line is in the panel's footer. Advice, not data: the wording is the team's to approve. */
-function Meaning({ d }: { d: Evidence }) {
+function Meaning({ d, phone = false }: { d: Evidence; phone?: boolean }) {
   const lines = meaning(d)
   const last = lines.at(-1)!
   // The closing advice: serif, a step bigger, its key phrase in Gambetta italic (one per section, type-colour.md)
   const [lead, tail] = last.includes('checked on site') ? last.split('checked on site') : [last, null]
   return (
-    <section style={at(310, 14)} className="lh-in pt-8" aria-labelledby="meaning-title">
-      <h2 id="meaning-title" className="text-[1.75rem] leading-tight tracking-[-0.02em]">What this means for you</h2>
+    // Phone: the summary page's own header asks the question
+    <section style={at(310, 14)} className={phone ? 'pt-1' : 'lh-in pt-8'} aria-labelledby={phone ? 'station-summary' : 'meaning-title'}>
+      {!phone && <h2 id="meaning-title" className="text-[1.75rem] leading-tight tracking-[-0.02em]">What this means for you</h2>}
       <ul className="mt-3 space-y-2.5 text-[0.9375rem] leading-relaxed text-ink-soft">
         {lines.slice(0, -1).map((l) => (
           <li key={l} className="flex gap-3">

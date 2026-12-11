@@ -4,6 +4,7 @@ import {
   ArrowCounterClockwise,
   Circle,
   ClockCounterClockwise,
+  DotsThree,
   GpsFix,
   MagnifyingGlass,
   PencilSimpleLine,
@@ -125,10 +126,63 @@ export function ToolRail({ tool, hasPlot, locked, recent, history, onTool, onUnd
   )
 }
 
+/** Phones: the rail as one row above the sheet, at thumb height. The everyday tools stay in it; the other shapes, Note,
+ *  Redo and Recent wait under More, which opens upward. No tooltips: a tap must not leave one hanging. */
+export function ToolStrip({ tool, hasPlot, locked, recent, history, onTool, onUndo, onRedo, onClear, onLocate, onRecent }: RailProps) {
+  const [more, setMore] = useState(false)
+  const toggle = (t: Tool) => onTool(tool === t ? null : t)
+  const pick = (f: () => void) => () => (setMore(false), f())
+  // While a shape or a note is the tool, More shows which, like the desktop's Shapes button
+  const extra = SHAPES.find((s) => s.id === tool) ?? (tool === 'text' ? { icon: TextT, label: 'Note' } : undefined)
+  useEffect(() => {
+    if (!more) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMore(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [more])
+  const cell = 'w-[58px]'
+  return (
+    <div className="absolute inset-x-3 bottom-[calc(var(--peek,180px)+10px)] z-10 flex flex-col items-start gap-2 transition-[bottom] duration-500 ease-(--ease-out-expo) lg:hidden">
+      {more && (
+        <div role="group" aria-label="More tools" style={{ '--y': '10px' } as CSSProperties} className={`lh-in w-full max-w-[330px] p-1.5 ${pill}`}>
+          <div className="grid grid-cols-5 gap-0.5">
+            {SHAPES.map((s) => (
+              <RailButton key={s.id} icon={s.icon} label={s.label === 'Rectangle' ? 'Box' : s.label} aria={`Draw a ${s.label.toLowerCase()}`} active={tool === s.id} disabled={locked} onClick={pick(() => toggle(s.id))} />
+            ))}
+            <RailButton icon={TextT} label="Note" aria="Add a note" active={tool === 'text'} onClick={pick(() => toggle('text'))} />
+            <RailButton icon={ArrowClockwise} label="Redo" aria="Redo the step you undid" disabled={!history.redo || locked} onClick={onRedo} />
+          </div>
+          <Line />
+          <p className="px-2 pb-1 pt-1.5 text-[0.75rem] font-medium text-ink-mute">Recent plots</p>
+          <ul className="max-h-44 overflow-y-auto text-[0.9375rem]">
+            {recent.length === 0 && <li className="px-3 py-2 text-ink-mute">No plots checked in this browser yet.</li>}
+            {recent.map((r) => (
+              <MenuItem key={r.at} onClick={pick(() => onRecent(r))}>
+                <span className="tabular font-medium">{formatHa(r.ha)}</span>
+                <span className="ml-2 text-ink-mute">{new Date(r.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+              </MenuItem>
+            ))}
+          </ul>
+        </div>
+      )}
+      <nav aria-label="Drawing tools" style={enter} className={`lh-in flex gap-0.5 p-1.5 ${pill}`}>
+        <span className={cell}><RailButton icon={PolygonIcon} label="Draw" aria="Draw a polygon" active={tool === 'polygon'} disabled={locked} onClick={() => toggle('polygon')} /></span>
+        <span className={cell}><RailButton icon={PencilSimpleLine} label="Edit" aria="Edit corners" active={tool === 'edit'} disabled={!hasPlot || locked} onClick={() => toggle('edit')} /></span>
+        <span className={cell}><RailButton icon={ArrowCounterClockwise} label="Undo" aria="Undo the last step" disabled={!history.undo || locked} onClick={onUndo} /></span>
+        <span className={cell}><RailButton icon={Trash} label="Clear" aria="Clear the plot and notes" disabled={(!hasPlot && !tool) || locked} onClick={onClear} /></span>
+        <span className={cell}><RailButton icon={GpsFix} label="Locate" aria="Go to my location" onClick={onLocate} /></span>
+        <span className={cell}>
+          <RailButton icon={extra?.icon ?? DotsThree} label={extra ? extra.label : 'More'} aria="More tools: shapes, note, redo, recent plots" active={extra !== undefined || more} expanded={more} onClick={() => setMore(!more)} />
+        </span>
+      </nav>
+    </div>
+  )
+}
+
 /** Top-right of the map: place search next to the Satellite / Map switch, with any message underneath */
 export function MapTopBar({ layer, notice, onLayer, onPlace }: { layer: Layer; notice: string | null; onLayer: (l: Layer) => void; onPlace: (bbox: BBox) => void }) {
   return (
-    <div style={enter} className="lh-in absolute right-4 top-4 z-10 flex flex-col items-end gap-2">
+    <div style={enter} className="lh-in absolute right-4 top-4 z-10 hidden flex-col items-end gap-2 lg:flex">
       <div className={`flex items-center gap-1.5 p-1.5 ${pill}`}>
         <PlaceSearch onPick={onPlace} />
         <div className="flex rounded-[9px] bg-cream/80 p-0.5 text-[0.8125rem] font-medium">
@@ -154,7 +208,7 @@ export function MapTopBar({ layer, notice, onLayer, onPlace }: { layer: Layer; n
   )
 }
 
-function PlaceSearch({ onPick }: { onPick: (bbox: BBox) => void }) {
+export function PlaceSearch({ onPick }: { onPick: (bbox: BBox) => void }) {
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<{ name: string; bbox: BBox }[] | null>(null)
   const busy = useRef(false)
@@ -181,17 +235,18 @@ function PlaceSearch({ onPick }: { onPick: (bbox: BBox) => void }) {
   }
 
   return (
-    <form onSubmit={search} className="relative">
+    <form onSubmit={search} className="relative max-lg:min-w-0 max-lg:flex-1">
       <MagnifyingGlass weight="bold" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-mute" aria-hidden="true" />
       <input
         value={q}
         onChange={(e) => (setQ(e.target.value), setHits(null))}
         placeholder="Search a place in Galați"
         aria-label="Search a place in the Galați area"
-        className="h-10 w-60 rounded-[9px] bg-cream/80 pl-9 pr-3 text-[0.9375rem] outline-none placeholder:text-ink-mute focus:bg-white focus:ring-2 focus:ring-lime"
+        enterKeyHint="search"
+        className="h-10 w-60 rounded-[9px] bg-cream/80 pl-9 pr-3 text-[0.9375rem] outline-none placeholder:text-ink-mute focus:bg-white focus:ring-2 focus:ring-lime max-lg:h-11 max-lg:w-full max-lg:text-base"
       />
       {hits && (
-        <ul className="absolute right-0 top-12 z-10 w-80 overflow-hidden rounded-[10px] border border-forest/10 bg-paper py-1 text-[0.875rem] shadow-[0_24px_48px_-24px_rgba(4,20,15,0.6)]">
+        <ul className="absolute right-0 top-12 z-10 w-80 overflow-hidden max-lg:fixed max-lg:inset-x-3 max-lg:top-[76px] max-lg:w-auto rounded-[10px] border border-forest/10 bg-paper py-1 text-[0.875rem] shadow-[0_24px_48px_-24px_rgba(4,20,15,0.6)]">
           {hits.length === 0 && <li className="px-3 py-2 text-ink-mute">No place found in the Galați area.</li>}
           {hits.map((h) => (
             <MenuItem key={h.name} onClick={() => (onPick(h.bbox), setHits(null))}>
@@ -216,7 +271,7 @@ function Menu({ children }: { children: ReactNode }) {
 function MenuItem({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
     <li>
-      <button type="button" onClick={onClick} className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left hover:bg-lime/20">
+      <button type="button" onClick={onClick} className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left hover:bg-lime/20 max-lg:min-h-11 max-lg:py-2.5">
         <span className="min-w-0">{children}</span>
       </button>
     </li>
@@ -235,7 +290,7 @@ function RailButton({ icon: I, label, aria, tip, active, expanded, disabled, onC
         aria-label={aria}
         aria-pressed={expanded === undefined ? active : undefined}
         aria-expanded={expanded}
-        className={`flex w-full cursor-pointer flex-col items-center gap-1 rounded-[9px] py-2 text-[0.78125rem] font-medium transition-colors disabled:cursor-default disabled:opacity-30 ${
+        className={`flex w-full cursor-pointer flex-col items-center gap-1 rounded-[9px] py-2 text-[0.78125rem] font-medium transition-[background-color,color,scale] duration-150 active:scale-[0.96] disabled:cursor-default disabled:opacity-30 disabled:active:scale-100 ${
           active ? 'bg-lime text-forest-deep' : 'text-forest hover:bg-forest/[0.06]'
         }`}
       >

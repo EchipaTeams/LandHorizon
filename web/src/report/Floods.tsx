@@ -24,7 +24,7 @@ function Timeline({ start, end, dates, index, onPick }: { start: string; end: st
       )}
       {dark &&
         years.map((y) => (
-          <span key={y} aria-hidden="true" className="tabular absolute top-[22px] -translate-x-1/2 text-[0.6875rem] text-on-dark-soft" style={{ left: x(y) }}>
+          <span key={y} aria-hidden="true" className="tabular absolute top-[22px] -translate-x-1/2 text-[0.6875rem] text-on-dark-soft max-lg:hidden" style={{ left: x(y) }}>
             {y.slice(0, 4)}
           </span>
         ))}
@@ -126,15 +126,15 @@ export function FloodPlayer({ fm, index, onIndex, onClose }: { fm: FloodMap; ind
   const p = days[index].properties
   const note = croplandNote(p.cropland_share)
   const round = 'grid cursor-pointer place-items-center rounded-full transition-colors'
-  const ghost = `${round} size-9 text-on-dark hover:bg-white/10 disabled:cursor-default disabled:text-on-dark/30 disabled:hover:bg-transparent`
+  const ghost = `${round} size-9 max-lg:size-11 text-on-dark hover:bg-white/10 disabled:cursor-default disabled:text-on-dark/30 disabled:hover:bg-transparent`
   return (
     <>
       {/* Shade so the date and the timeline read on any photo */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[6] bg-[radial-gradient(ellipse_42%_38%_at_0%_0%,rgba(8,32,25,0.55),transparent),linear-gradient(0deg,rgba(8,32,25,0.8)_0%,rgba(8,32,25,0)_30%)]" />
 
-      <div aria-live="polite" style={at(60, 10)} className="lh-in pointer-events-none absolute left-[116px] top-6 z-[7] max-w-[290px] text-white [text-shadow:0_1px_14px_rgba(8,32,25,0.6)]">
+      <div aria-live="polite" style={at(60, 10)} className="lh-in pointer-events-none absolute left-[116px] top-6 z-[7] max-w-[290px] text-white [text-shadow:0_1px_14px_rgba(8,32,25,0.6)] max-lg:left-4 max-lg:top-[84px]">
         <p key={p.date} className="lh-fade text-[1.125rem] font-medium">{dayMonth(p.date)}</p>
-        <p className="font-display text-[4.25rem] leading-none tracking-[-0.03em]"><Reel value={String(year(p.date))} /></p>
+        <p className="font-display text-[4.25rem] leading-none tracking-[-0.03em] max-lg:text-[3rem]"><Reel value={String(year(p.date))} /></p>
         <p className="mt-2.5 text-[0.9375rem] text-on-dark">
           Flood {index + 1} of {days.length} · water on <span className="tabular font-semibold text-white">{pct(p.wet_fraction)}</span> of the {fm.not_seen ? 'part seen' : 'plot'}
         </p>
@@ -146,10 +146,10 @@ export function FloodPlayer({ fm, index, onIndex, onClose }: { fm: FloodMap; ind
         aria-label="Flood map"
         onKeyDown={(e) => (e.key === 'ArrowLeft' ? step(index - 1) : e.key === 'ArrowRight' && step(index + 1))}
         style={at(140, 12)}
-        className="lh-in absolute bottom-14 left-[116px] right-[76px] z-[7] text-on-dark"
+        className="lh-in absolute bottom-14 left-[116px] right-[76px] z-[7] text-on-dark max-lg:inset-x-3 max-lg:bottom-[calc(var(--peek,180px)+10px)] max-lg:rounded-[14px] max-lg:bg-forest-deep/85 max-lg:p-2 max-lg:pb-2.5 max-lg:shadow-[0_8px_30px_-12px_rgba(8,32,25,0.6)]"
       >
-        <div className="flex items-start gap-4">
-          <div className="flex shrink-0 items-center gap-1">
+        <div className="flex items-start gap-4 max-lg:gap-2">
+          <div className="flex shrink-0 items-center gap-1 max-lg:gap-0">
             <button type="button" aria-label="Previous flood" disabled={index === 0} onClick={() => step(index - 1)} className={ghost}>
               <CaretLeft weight="bold" className="size-4" />
             </button>
@@ -173,7 +173,7 @@ export function FloodPlayer({ fm, index, onIndex, onClose }: { fm: FloodMap; ind
             <X weight="bold" className="size-4" />
           </button>
         </div>
-        <p className="ml-[144px] mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-on-dark-soft">
+        <p className="ml-[144px] mt-1 flex max-lg:ml-1 flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-on-dark-soft">
           <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-[2px] bg-[#3f7fb0] ring-1 ring-water/60" aria-hidden="true" />Water detected by radar</span>
           {fm.not_seen && <span className="inline-flex items-center gap-1.5"><span className={`size-2.5 rounded-[2px] ${hatch}`} aria-hidden="true" />Not seen by the satellite: unknown</span>}
           {fm.permanent_water && <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-[2px] bg-water" aria-hidden="true" />Lake or river: floods not measured here</span>}
