@@ -14,6 +14,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [show, setShow] = useState(false)
+  const [signup, setSignup] = useState(false) // "Create one" pressed: sign-up isn't open in the demo
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -80,6 +81,21 @@ export function LoginPage() {
               </label>
               <p aria-live="polite" className="min-h-[1.5rem] text-[0.9375rem] text-[#7a1a14]">{error}</p>
               <LimeButton busy={busy}>{busy ? 'Checking…' : 'Log in'}</LimeButton>
+              <p className="pt-2 text-[0.9375rem] text-ink-soft">
+                Don't have an account yet?{' '}
+                <button
+                  type="button"
+                  onClick={() => setSignup(true)}
+                  aria-controls="signup-note"
+                  className="cursor-pointer font-medium text-green-mid underline underline-offset-2 hover:text-forest"
+                >
+                  Create one
+                </button>
+              </p>
+              {/* Always in the page, so screen readers announce the note when it fills in */}
+              <p id="signup-note" role="status" className={signup ? 'rounded-[4px] border border-lime-deep/60 bg-lime/20 px-4 py-3 text-[0.9375rem] leading-snug' : 'sr-only'}>
+                {signup && 'This is a demo version. Sign-up is not available yet.'}
+              </p>
             </form>
           )}
         </div>
