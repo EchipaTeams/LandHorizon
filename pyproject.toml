@@ -5,7 +5,7 @@ requires-python = ">=3.14"
 dependencies = [
     "earthengine-api>=1.7.55",
     "fastapi[standard]>=0.165.0",
-    "numpy>=2.5.4",
+    "numpy>=2.5.5",
     "pydantic>=2.14.4",
     "rasterio>=1.5.2",
     "scipy>=1.18.1",
