@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
     "earthengine-api>=1.7.55",
-    "fastapi[standard]>=0.165.0",
+    "fastapi[standard]>=0.165.2",
     "numpy>=2.5.4",
     "pydantic>=2.14.4",
     "rasterio>=1.5.2",
