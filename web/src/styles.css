@@ -342,7 +342,7 @@
 }
 
 /*
- * "Four answers" cards (Checks.tsx), every screen size since 2026-11-29: each sample card plays its own data once it
+ * "Six answers" cards (Checks.tsx), every screen size since 2026-11-29: each sample card plays its own data once it
  * is fully on screen (desktop: as you scroll to it; phones: when you swipe to it, again each time you come back).
  * Before, they started with the card still mostly below the screen and were over in under a second (Sara: "too fast
  * to tell, or they don't work at all"). `.ans-anim` is only added when motion is allowed; `.is-on` starts a card.
@@ -417,6 +417,24 @@
 }
 .ans-anim.is-on li + li .like-on {
   transition-delay: 1s;
+}
+/* Location: each distance's dot lands inside its limit, one after another (--i) */
+.ans-anim:not(.is-on) .loc-dot {
+  opacity: 0;
+  scale: 0.4;
+}
+.ans-anim.is-on .loc-dot {
+  transition: opacity 400ms ease, scale 500ms var(--ease-out-expo);
+  transition-delay: calc(300ms + var(--i) * 250ms);
+}
+/* Nearby: the better plots come in one after another, as the report's list does */
+.ans-anim:not(.is-on) .near-row {
+  opacity: 0;
+  translate: 0 10px;
+}
+.ans-anim.is-on .near-row {
+  transition: opacity 500ms ease, translate 600ms var(--ease-out-expo);
+  transition-delay: calc(300ms + var(--i) * 200ms);
 }
 
 /*
@@ -711,9 +729,9 @@
 }
 
 /*
- * "Four answers" on phones and tablets (below lg, Checks.tsx): the four answers are one swipe row. Each slide's --p
+ * "Six answers" on phones and tablets (below lg, Checks.tsx): the six answers are one swipe row. Each slide's --p
  * (0..1, written by AnswerChips' scroll handler) is how far it has arrived, and its photo settles with the thumb.
- * The data itself plays on a timer once a slide has arrived ("Four answers" cards above, .ans-anim / .is-on); tied
+ * The data itself plays on a timer once a slide has arrived ("Six answers" cards above, .ans-anim / .is-on); tied
  * to the thumb it was finished before the slide landed (2026-11-29).
  * --in goes 0 -> 1 once as the row scrolls in, so the first slide's photo settles too. Without motion (or JS) both
  * stay 1, the registered initial value: every slide in its final state. Desktop never reads them.

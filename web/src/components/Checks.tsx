@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ArrowBendDownLeft, ArrowDown, Check, Gauge, Mountains, Waves, type Icon } from '@phosphor-icons/react'
+import { ArrowBendDownLeft, ArrowDown, Check, Gauge, MagnifyingGlass, MapPin, Mountains, Waves, type Icon } from '@phosphor-icons/react'
 import { gsap, prefersReducedMotion, ScrollTrigger, useGSAP } from '../lib/gsap'
 import { Logo, SatelliteShape } from './Logo'
 
@@ -81,7 +81,7 @@ export function FloodGrid({ className = 'gap-1 sm:min-w-[300px] sm:grid-cols-[2.
   )
 }
 
-/* The grid animates as one block (desktop: "Flood grid" in styles.css; phones: "Four answers on phones"; How it works:
+/* The grid animates as one block (desktop: "Flood grid" in styles.css; phones: "Six answers on phones"; How it works:
    its own timeline), never one animation per cell: 132 of them froze slower laptops. --w orders the wet months. */
 function Row({ year }: { year: number }) {
   return (
@@ -215,7 +215,7 @@ function LikelihoodVisual() {
                 return (
                   <span
                     key={l}
-                    // No transition utility here: the light-up is a CSS transition in styles.css ("Four answers" cards),
+                    // No transition utility here: the light-up is a CSS transition in styles.css ("Six answers" cards),
                     // and a second one on the same properties would fight it (before 2026-11-29 GSAP did it, and a CSS
                     // transition made "Medium" stay pale).
                     // The flooding level uses a slightly deeper, calmer river blue so white text reaches 5.3:1
@@ -237,6 +237,109 @@ function LikelihoodVisual() {
       <p className="mt-5 border-t border-forest/10 pt-4 text-[0.8125rem] leading-relaxed text-ink-mute">
         Medium means it has happened here and could again: a likelihood, not a promise.
       </p>
+    </Card>
+  )
+}
+
+// The sample plot's distances, judged with the API's standard limits for homes (LIMITS.residential in api/display.ts)
+const PLACES: { kind: string; name?: string; km: number; limit: number }[] = [
+  { kind: 'Town of 10,000+', name: 'Galați', km: 14.2, limit: 25 },
+  { kind: 'Main road', km: 1.6, limit: 3 },
+  { kind: 'Food shop or market', km: 2.3, limit: 5 },
+]
+// The report's log ruler, 0.1 km to the 50 km search radius (onRuler in api/display.ts)
+const onScale = (km: number) => (Math.log10(km / 0.1) / Math.log10(50 / 0.1)) * 100
+
+function LocationVisual() {
+  return (
+    <Card title="Distances for building homes">
+      {/* The switch drops under the number on phones */}
+      <div className="mt-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+        <p className="whitespace-nowrap font-display text-[1.875rem] leading-none sm:text-[2.25rem]">
+          <span className="tabular">3</span> <span className="text-[1.25rem]">of 3 limits met</span>
+        </p>
+        {/* The report's Homes / Industry / Solar switch, as a picture */}
+        <p className="inline-flex shrink-0 rounded-[7px] bg-cream p-0.5 text-[0.75rem] font-medium" aria-label="Picked: homes. Also: industry, solar">
+          <span className="rounded-[5px] bg-forest px-2 py-0.5 text-on-dark">Homes</span>
+          <span className="px-2 py-0.5 text-ink-soft">Industry</span>
+          <span className="px-2 py-0.5 text-ink-soft">Solar</span>
+        </p>
+      </div>
+      <ul className="mt-5 space-y-2">
+        {PLACES.map(({ kind, name, km, limit }, i) => (
+          <li key={kind}>
+            <p className="flex items-baseline justify-between gap-3 text-[0.875rem]">
+              <span className="min-w-0 truncate">
+                {kind}
+                {name && <span className="text-ink-mute"> · {name}</span>}
+              </span>
+              <span className="tabular shrink-0 font-medium">{km.toFixed(1)} km</span>
+            </p>
+            {/* The limit as a shaded band from 0 to "within", the plot's distance as a dot inside it */}
+            <div className="relative mb-5 mt-1.5 h-3" role="img" aria-label={`${km} km, inside the limit of ${limit} km`}>
+              <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-forest/20" />
+              <span className="absolute left-0 top-1/2 h-2 -translate-y-1/2 rounded-[2px] bg-green-mid/20" style={{ width: `${onScale(limit)}%` }} />
+              <span className="absolute top-1/2 h-3 w-px -translate-y-1/2 bg-forest/60" style={{ left: `${onScale(limit)}%` }} />
+              <span
+                className="loc-dot absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-green-mid"
+                style={{ left: `${onScale(km)}%`, '--i': i } as CSSProperties}
+              />
+              {/* The limit in words under its tick, kept inside the card at the right end (as in the report) */}
+              <span
+                aria-hidden="true"
+                className="tabular absolute top-full mt-1 whitespace-nowrap text-[0.75rem] text-ink-soft"
+                style={{ left: `${onScale(limit)}%`, translate: onScale(limit) > 85 ? '-100% 0' : '-50% 0' }}
+              >
+                within {limit} km
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-[0.8125rem] text-ink-mute">Straight-line distances from OpenStreetMap. Solar also gets a check of the land&apos;s slope.</p>
+    </Card>
+  )
+}
+
+// Three squares near the sample plot: higher above the stream, no water seen (the report lists up to five)
+const BETTER = [
+  { km: 1.4, height: 4.3 },
+  { km: 2.8, height: 5.5 },
+  { km: 4.6, height: 3.6 },
+]
+
+function NearbyVisual() {
+  return (
+    <Card title="Better plots nearby">
+      <div className="mt-5 flex items-end justify-between gap-4">
+        <p className="font-display text-[1.875rem] leading-none sm:text-[2.25rem]">
+          <span className="tabular">3</span> <span className="text-[1.25rem]">within 5 km</span>
+        </p>
+        <p className="whitespace-nowrap text-right text-[0.8125rem] leading-snug text-ink-mute">
+          Searched
+          <br />
+          <span className="tabular font-medium text-forest">10 km</span> around
+        </p>
+      </div>
+      <ol className="mt-5 space-y-2">
+        {BETTER.map(({ km, height }, i) => (
+          <li key={km} className="near-row rounded-[4px] border border-forest/15 px-3 py-2.5" style={{ '--i': i } as CSSProperties}>
+            <p className="flex items-center gap-3">
+              {/* The same numbered pin as on the report's map */}
+              <span className="tabular grid size-6 shrink-0 place-items-center rounded-full border border-forest-deep text-[0.75rem] font-semibold">{i + 1}</span>
+              <span className="tabular text-[0.875rem] font-medium">
+                {km.toFixed(1)} km away · {(height - 2.4).toFixed(1)} m higher
+              </span>
+            </p>
+            <p className="tabular mt-1.5 grid grid-cols-[1.4fr_1fr_1fr] gap-2 text-[0.75rem] leading-snug sm:pl-9">
+              <span><span className="block text-ink-mute">Flood</span>No water seen</span>
+              <span><span className="block text-ink-mute">Height</span>{height.toFixed(1)} m</span>
+              <span><span className="block text-ink-mute">Ground</span>Stable</span>
+            </p>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-3 text-[0.8125rem] text-ink-mute">Squares of 3 ha, a little larger than the plot. Each opens its own report.</p>
     </Card>
   )
 }
@@ -300,13 +403,35 @@ const CHECKS: {
     Visual: LikelihoodVisual,
     photo: '/images/checks-future.webp',
   },
+  {
+    id: 'location',
+    icon: MapPin,
+    nav: 'Location',
+    chip: 'Location',
+    title: 'Is the place right for what you build?',
+    body: 'Pick homes, industry or solar, and we measure how far the plot is from towns, main roads, shops and power lines.',
+    points: ['Limits for each use', 'Move a limit to set your own'],
+    Visual: LocationVisual,
+    photo: '/images/residential-edge.webp',
+  },
+  {
+    id: 'nearby',
+    icon: MagnifyingGlass,
+    nav: 'Better plots nearby',
+    chip: 'Nearby',
+    title: 'Is there a better plot nearby?',
+    body: 'We look within 10 km for places a little larger, higher above the stream and with no flood seen.',
+    points: ['Up to five, shown on the map', 'Each opens its own report'],
+    Visual: NearbyVisual,
+    photo: '/images/sunset-fields.webp',
+  },
 ]
 
 /**
- * Phones and tablets (below lg): the four answers are one swipe row picked with these chips. The chips own the
- * "which answer" state, so a swipe re-renders four buttons, not the charts. Its scroll handler
+ * Phones and tablets (below lg): the six answers are one swipe row picked with these chips. The chips own the
+ * "which answer" state, so a swipe re-renders six buttons, not the charts. Its scroll handler
  * also writes each slide's --p (0..1, how far it has arrived), which the slide's data follows in CSS
- * ("Four answers on phones" in styles.css).
+ * ("Six answers on phones" in styles.css).
  */
 function AnswerChips({ row }: { row: React.RefObject<HTMLDivElement | null> }) {
   const [active, setActive] = useState(0)
@@ -324,13 +449,19 @@ function AnswerChips({ row }: { row: React.RefObject<HTMLDivElement | null> }) {
       if (!step) return // hidden (desktop): nothing to follow
       const at = el.scrollLeft / step
       // --at: where the chip highlight is (follows the thumb); --d: each slide's signed distance (-1..1), for the depth
-      nav.current?.style.setProperty('--at', at.toFixed(3))
+      const strip = nav.current
+      strip?.style.setProperty('--at', at.toFixed(3))
+      // Six chips don't fit a phone: the strip scrolls with the swipe, keeping the highlighted chip in the middle
+      const chip = strip?.querySelector('button')
+      if (strip && chip && strip.scrollWidth > strip.clientWidth) {
+        strip.scrollLeft = 4 + at * (chip.offsetWidth + 4) + chip.offsetWidth / 2 - strip.clientWidth / 2
+      }
       slides.forEach((s, i) => {
         const d = Math.max(-1, Math.min(1, i - at))
         const p = 1 - Math.abs(d)
         s.style.setProperty('--p', p.toFixed(3))
         s.style.setProperty('--d', d.toFixed(3))
-        // .is-on plays the slide's data (styles.css, "Four answers" cards; only with .ans-anim, i.e. motion allowed):
+        // .is-on plays the slide's data (styles.css, "Six answers" cards; only with .ans-anim, i.e. motion allowed):
         // once it has nearly arrived, and reset once it has nearly left, so it plays again when you come back
         if (seen && p > 0.85) s.classList.add('is-on')
         else if (p < 0.15) s.classList.remove('is-on')
@@ -361,25 +492,28 @@ function AnswerChips({ row }: { row: React.RefObject<HTMLDivElement | null> }) {
     if (el) el.scrollTo({ left: i * ((el.children[1] as HTMLElement).offsetLeft - (el.children[0] as HTMLElement).offsetLeft), behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
   }
   return (
-    <nav ref={nav} aria-label="Answers" className="sticky top-[5.5rem] z-20 grid grid-cols-4 gap-1 rounded-[10px] bg-cream-soft p-1">
-      {/* One highlight that glides between the chips with the swipe, instead of jumping */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-1.25rem)/4)] translate-x-[calc(var(--at,0)*(100%+0.25rem))] rounded-[7px] bg-forest"
-      />
-      {CHECKS.map(({ id, chip }, i) => (
-        <button
-          key={id}
-          type="button"
-          onClick={() => go(i)}
-          aria-current={active === i ? 'true' : undefined}
-          style={{ '--i': i } as CSSProperties}
-          className="answer-chip relative flex h-11 items-center justify-center gap-1.5 rounded-[7px] text-[0.875rem] font-medium transition-[scale] duration-300 active:scale-[0.97]"
-        >
-          {active === i && <span className="size-1.5 rounded-full bg-lime" aria-hidden="true" />}
-          {chip}
-        </button>
-      ))}
+    // Scrolls sideways when the chips don't fit (phones); on tablets they share the width
+    <nav ref={nav} aria-label="Answers" className="sticky top-[5.5rem] z-20 overflow-x-auto rounded-[10px] bg-cream-soft p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="relative grid w-max min-w-full auto-cols-[minmax(5.25rem,1fr)] grid-flow-col gap-1">
+        {/* One highlight that glides between the chips with the swipe, instead of jumping */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-[calc((100%-1.25rem)/6)] translate-x-[calc(var(--at,0)*(100%+0.25rem))] rounded-[7px] bg-forest"
+        />
+        {CHECKS.map(({ id, chip }, i) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => go(i)}
+            aria-current={active === i ? 'true' : undefined}
+            style={{ '--i': i } as CSSProperties}
+            className="answer-chip relative flex h-11 items-center justify-center gap-1.5 rounded-[7px] text-[0.875rem] font-medium transition-[scale] duration-300 active:scale-[0.97]"
+          >
+            {active === i && <span className="size-1.5 rounded-full bg-lime" aria-hidden="true" />}
+            {chip}
+          </button>
+        ))}
+      </div>
     </nav>
   )
 }
@@ -390,9 +524,9 @@ function AnswerChips({ row }: { row: React.RefObject<HTMLDivElement | null> }) {
 const PLOT_POINTS = '1888,705 2075,740 1445,1330 1262,1312'
 
 /**
- * Desktop (2026-11-27): the four answers shown as the report people get, laid out like a printed sheet: header,
+ * Desktop (2026-11-27): the six answers shown as the report people get, laid out like a printed sheet: header,
  * plot photo and summary, then the same cards as the report page. Two columns, the right one starting lower, so it
- * reads as a zigzag rather than a grid of four. Values are the landing's sample plot.
+ * reads as a zigzag rather than a grid of six. Values are the landing's sample plot.
  */
 /** How to read each card, in plain words. Shown beside the card on hover or keyboard focus ("Sample sheet notes" in styles.css) */
 const NOTES: Record<string, { q: string; a: string; how: string }> = {
@@ -400,6 +534,8 @@ const NOTES: Record<string, { q: string; a: string; how: string }> = {
   movement: { q: 'Is the ground sinking?', a: 'Barely.', how: 'The ground since 2016; about 1 mm down a year is stable.' },
   height: { q: 'Is it high enough?', a: '2.4 m above the nearest stream.', how: 'A side view: the stream on the left, your plot on the right.' },
   future: { q: 'Will it happen again?', a: 'Flooding is possible.', how: 'The bar shows how likely each one is: low, medium or high.' },
+  location: { q: 'Is the place right?', a: 'Yes, for homes.', how: 'Each line is a distance. The dot sits inside the shaded limit.' },
+  nearby: { q: 'Is there a better plot?', a: 'Three, within 5 km.', how: 'Higher above the stream, with no flood seen. Each opens its own report.' },
 }
 
 /** A margin note: a survey line from the card, its lime dot, then the text, revealed by a lime scan */
@@ -458,14 +594,14 @@ function SampleSheet() {
         </div>
 
         <div className="mt-8 grid grid-cols-2 items-start gap-6">
-          <div className="space-y-6">{column(['flood', 'height'], 'left')}</div>
+          <div className="space-y-6">{column(['flood', 'height', 'location'], 'left')}</div>
           <div className="space-y-6">
             {/* The hint fills the gap that staggers the right column (same 7 rem drop as before, with space-y-6) */}
             <p className="flex h-[5.5rem] items-center gap-3 font-display text-[1.5rem] leading-tight text-green-mid">
               <ArrowBendDownLeft weight="bold" className="size-7 shrink-0 text-forest" aria-hidden="true" />
               Hover any chart to read it in plain words
             </p>
-            {column(['movement', 'future'], 'right')}
+            {column(['movement', 'future', 'nearby'], 'right')}
           </div>
         </div>
 
@@ -598,7 +734,7 @@ export function Checks() {
           .fromTo(q0('.horizon-cap'), { scaleY: 1 }, { scaleY: 0, ease: 'power1.out', duration: 1 }, 0)
           .fromTo(q0('.horizon-glow'), { opacity: 1 }, { opacity: 0, ease: 'power1.in', duration: 0.8 }, 0)
         // Each card plays its own data once it is fully on screen (its middle at 70 % of the screen), as one class
-        // switch: the timings live in styles.css ("Four answers" cards), shared with phones
+        // switch: the timings live in styles.css ("Six answers" cards), shared with phones
         const cards = [...root.current!.querySelectorAll<HTMLElement>('.sample-sheet [data-check]')]
         cards.forEach((card) => {
           card.classList.add('ans-anim')
@@ -629,7 +765,7 @@ export function Checks() {
         <div className="grid gap-6 pt-16 sm:pt-20 lg:grid-cols-2 lg:items-end lg:gap-20">
           <h2 id="checks-title" className="text-[clamp(2.25rem,4.6vw,3.75rem)] leading-[1.04] text-forest">
             {/* Desktop: two lines, the second indented like a tab under the first */}
-            <span className="lg:block">Four answers</span> <span className="lg:block lg:pl-[1.25em]">in every report</span>
+            <span className="lg:block">Six answers</span> <span className="lg:block lg:pl-[1.25em]">in every report</span>
           </h2>
         </div>
 
