@@ -144,6 +144,8 @@ export function PlotMap({
   const lastRing = useRef<number[][] | null>(null)
   const waterSvg = useRef<SVGSVGElement>(null)
   const water = useRef<ReturnType<typeof createWater>>(null)
+  // While the flood map is open: its framing, run again when a phone's sheet makes room (the inset changes)
+  const fitFloods = useRef<(() => void) | null>(null)
   // Bumped when a plot is finished or shown, so its callout draws itself once (not on every edit drag)
   const [drawn, setDrawn] = useState(0)
   // Phones frame between the top bar and the sheet's peek, with a small margin; desktop keeps its own paddings. Added to
@@ -350,6 +352,9 @@ export function PlotMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void fitFloods.current?.(), [inset?.bottom])
+
   function frame() {
     const squares = latest.current.squares
     if (!squares.length) return
@@ -476,6 +481,7 @@ export function PlotMap({
       for (const id of FM_LAYERS) if (m.getLayer(id)) m.removeLayer(id)
       for (const id of FM_SOURCES) if (m.getSource(id)) m.removeSource(id)
       labelEl.style.visibility = fm ? 'hidden' : '' // the player names what is on the map; the plot's label would sit under it
+      fitFloods.current = null
       if (!fm) return water.current!.clear()
       if (!m.hasImage('fm-hatch')) m.addImage('fm-hatch', hatch(), { pixelRatio: 2 })
       m.addSource('fm-not-seen', { type: 'geojson', data: fm.not_seen ?? NONE })
@@ -486,11 +492,14 @@ export function PlotMap({
       water.current!.show(fm, plot)
       const lons = plot.coordinates[0].map((p) => p[0])
       const lats = plot.coordinates[0].map((p) => p[1])
-      // The plot right of the date (top left), above the timeline (bottom); on a phone, between the date and the player
-      m.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], {
-        padding: pad({ top: 110, bottom: 200, left: 430, right: 100 }, { top: 120, bottom: 150, left: 24, right: 24 }),
-        maxZoom: 17.5,
-      })
+      // The plot right of the date (top left), above the timeline (bottom); on a phone, between the date and the player card
+      // (the inset already clears the bar and the sheet; the player stands 50 px taller than the tools it replaces)
+      fitFloods.current = () =>
+        m.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], {
+          padding: pad({ top: 110, bottom: 200, left: 430, right: 100 }, { top: 140, bottom: 56, left: 20, right: 20 }),
+          maxZoom: 17.5,
+        })
+      fitFloods.current()
     },
     floodDay(index) {
       water.current!.day(index)

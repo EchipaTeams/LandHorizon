@@ -133,12 +133,12 @@ export function FloodPlayer({ fm, index, onIndex, onClose }: { fm: FloodMap; ind
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[6] bg-[radial-gradient(ellipse_42%_38%_at_0%_0%,rgba(8,32,25,0.55),transparent),linear-gradient(0deg,rgba(8,32,25,0.8)_0%,rgba(8,32,25,0)_30%)]" />
 
       <div aria-live="polite" style={at(60, 10)} className="lh-in pointer-events-none absolute left-[116px] top-6 z-[7] max-w-[290px] text-white [text-shadow:0_1px_14px_rgba(8,32,25,0.6)] max-lg:left-4 max-lg:top-[84px]">
-        <p key={p.date} className="lh-fade text-[1.125rem] font-medium">{dayMonth(p.date)}</p>
-        <p className="font-display text-[4.25rem] leading-none tracking-[-0.03em] max-lg:text-[3rem]"><Reel value={String(year(p.date))} /></p>
-        <p className="mt-2.5 text-[0.9375rem] text-on-dark">
+        <p key={p.date} className="lh-fade text-[1.125rem] font-medium max-lg:text-[1rem]">{dayMonth(p.date)}</p>
+        <p className="font-display text-[4.25rem] leading-none tracking-[-0.03em] max-lg:text-[2.5rem]"><Reel value={String(year(p.date))} /></p>
+        <p className="mt-2.5 text-[0.9375rem] text-on-dark max-lg:mt-1.5 max-lg:text-[0.875rem]">
           Flood {index + 1} of {days.length} · water on <span className="tabular font-semibold text-white">{pct(p.wet_fraction)}</span> of the {fm.not_seen ? 'part seen' : 'plot'}
         </p>
-        {note && <p className="mt-1.5 text-[0.8125rem] leading-snug text-on-dark-soft">{note}</p>}
+        {note && <p className="mt-1.5 text-[0.8125rem] leading-snug text-on-dark-soft max-lg:text-[0.75rem]">{note}</p>}
       </div>
 
       <div

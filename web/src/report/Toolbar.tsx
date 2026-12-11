@@ -140,7 +140,7 @@ export function ToolStrip({ tool, hasPlot, locked, recent, history, onTool, onUn
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [more])
-  const cell = 'w-[58px]'
+  const cell = 'min-w-0 flex-1' // the row fills the screen and shares it: 320 px phones fit too
   return (
     <div className="absolute inset-x-3 bottom-[calc(var(--peek,180px)+10px)] z-10 flex flex-col items-start gap-2 transition-[bottom] duration-500 ease-(--ease-out-expo) lg:hidden">
       {more && (
@@ -165,7 +165,7 @@ export function ToolStrip({ tool, hasPlot, locked, recent, history, onTool, onUn
           </ul>
         </div>
       )}
-      <nav aria-label="Drawing tools" style={enter} className={`lh-in flex gap-0.5 p-1.5 ${pill}`}>
+      <nav aria-label="Drawing tools" style={enter} className={`lh-in flex w-full max-w-[420px] gap-0.5 p-1.5 ${pill}`}>
         <span className={cell}><RailButton icon={PolygonIcon} label="Draw" aria="Draw a polygon" active={tool === 'polygon'} disabled={locked} onClick={() => toggle('polygon')} /></span>
         <span className={cell}><RailButton icon={PencilSimpleLine} label="Edit" aria="Edit corners" active={tool === 'edit'} disabled={!hasPlot || locked} onClick={() => toggle('edit')} /></span>
         <span className={cell}><RailButton icon={ArrowCounterClockwise} label="Undo" aria="Undo the last step" disabled={!history.undo || locked} onClick={onUndo} /></span>

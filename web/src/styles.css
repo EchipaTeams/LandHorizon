@@ -602,6 +602,17 @@
   bottom: calc(var(--peek, 180px) + 76px);
   transition: bottom 500ms var(--ease-out-expo);
 }
+.lh-phone-map .maplibregl-map .maplibregl-ctrl-bottom-right .maplibregl-ctrl {
+  margin: 0 12px 6px 0;
+}
+/* One line on any phone: the credits are required (Esri's terms), so smaller, never cut */
+.lh-phone-map .maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact {
+  max-width: calc(100vw - 24px);
+  /* The line is ~32 em wide plus the "i" button: this keeps it inside the screen down to 320 px (8 px there) */
+  font-size: clamp(8px, calc((100vw - 68px) / 32), 10.5px);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
 .lh-phone-map.lh-floods-on .maplibregl-ctrl-bottom-right {
   bottom: calc(var(--peek, 180px) + 136px);
 }

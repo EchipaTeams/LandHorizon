@@ -118,6 +118,8 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
           <h1 className="sr-only">What the satellites saw</h1>
         </div>
         <Transect
+          // The flood map is playing: the sheet drops to its line of stations, so the water gets the screen
+          low={floods.at === 'on'}
           stops={stops}
           summary={tally(stops)}
           end={
@@ -339,7 +341,7 @@ function StationDot({ status, end }: { status: Status | null; end?: boolean }) {
  *  between them (native scroll-snap) or tap a station. The lime marker rides the line with the swipe itself, 1:1 with
  *  the finger (gsap.quickSetter on scroll, so it also follows a fling or a tap's glide). The last station is the summary:
  *  what it means, the PDF and the link. Arrow keys, Home and End move between stations, like the desktop tabs. */
-function Transect({ stops, summary, end }: { stops: Stop[]; summary: string; end: ReactNode }) {
+function Transect({ stops, summary, end, low }: { stops: Stop[]; summary: string; end: ReactNode; low: boolean }) {
   const pager = useRef<HTMLDivElement>(null)
   const marker = useRef<HTMLSpanElement>(null)
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
@@ -406,7 +408,7 @@ function Transect({ stops, summary, end }: { stops: Stop[]; summary: string; end
       {/* The sheet's peek ends at the same depth on every page (the flood page's Watch button fits), so swiping between
           stations never moves the sheet. The loading view puts it at the same depth, so nothing moves when answers land */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <span data-peek-end aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[120px]" />
+      <span data-peek-end aria-hidden="true" className={`pointer-events-none absolute inset-x-0 ${low ? 'top-0' : 'top-[120px]'}`} />
       <div ref={pager} className="swipe-row flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
         {pages.map((s, k) => (
           <div
