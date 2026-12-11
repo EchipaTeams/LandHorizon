@@ -110,7 +110,8 @@
   .nav-link {
     position: relative;
     display: inline-block;
-    transform-origin: 12px 50%;
+    /* grow around the dot's centre (left 0, 6px, -2px) so it keeps its gap to the logo divider while the link grows */
+    transform-origin: 1px 50%;
     transition:
       transform 160ms var(--ease-out-expo),
       color 160ms ease;

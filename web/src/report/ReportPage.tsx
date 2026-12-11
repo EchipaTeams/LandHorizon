@@ -1,21 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowDown, ArrowLeft, Check as CheckIcon, FilePdf, LinkSimple, MapPin, Mountains, SignIn, SolarPanel, Waves } from '@phosphor-icons/react'
 import { Logo } from '../components/Logo'
-import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isTrack, isPolygon, LIMITS, MAX_HA, TRACKS, tooLarge, type Track, type Polygon, type Square } from '../api/display'
+import { ANSWERS, areaHa, decodePlot, encodePlot, formatHa, insideArea, isTrack, isPolygon, LIMITS, MAX_HA, TRACKS, tooLarge, upper, type Track, type Polygon, type Square } from '../api/display'
 import { getEvidence, getFloodMap, getSimilar, MOCK, placeName } from '../api/evidence'
 import { currentUser, deleteReport, loadReports, logOut, read, saveReport, sha256, write, type Report, type SavedReport } from '../lib/account'
 import { DRAW_ZOOM, PlotMap, type Layer, type PlotMapHandle, type Tool } from './PlotMap'
 import { HINTS } from './hints'
 import { MapTopBar, ToolRail, type Recent } from './Toolbar'
-import { ReportView, type Browsing, type SimilarState } from './Answers'
+import { answerCard, ReportView, TAB_W, tabCols, tabLook, tabRow, type Browsing, type SimilarState } from './Answers'
 import { FloodPlayer, type Floods } from './Floods'
 import { ArrowButton } from './Buttons'
 import { Help, MyReports, Samples, type Sample } from './Panels'
 import { PrintSheet } from './PrintSheet'
 import type { Lang } from './sheet'
 import { TrackSwitch, type Limits } from './Location'
-import { at, card, outlineBtn } from './ui'
+import { at, outlineBtn } from './ui'
 
 // saved: opened from My reports (shows its date and "Check again") rather than just checked
 type Check = { at: 'idle' } | { at: 'loading' } | { at: 'error'; message: string } | { at: 'done'; report: Report; saved: boolean }
@@ -523,6 +523,69 @@ export function ReportPage() {
   )
 }
 
+/** While a check runs: the finished report's own shape (plot line, title, tab row, the Flood card), waiting to fill in,
+ *  so nothing moves when the answers land. The flood calendar is the loader: the map's lime scan sweeps it too (same
+ *  .lh-scan, mounted in the same render, so the two move together). No made-up progress: the server says nothing until
+ *  it answers. Reduced motion: no scan, no pulse. */
+function Reading({ plot, browsing, onCancel }: { plot: Polygon | null; browsing: boolean; onCancel: () => void }) {
+  // The real report's tabs; a better plot's report has no Nearby
+  const ids = Object.keys(TAB_W).filter((id) => !(browsing && id === 'nearby'))
+  const bar = 'rounded-full bg-cream-soft motion-safe:animate-pulse'
+  return (
+    <section aria-live="polite" aria-label="Report">
+      <p className="flex items-baseline text-[0.875rem] text-ink-mute">
+        {browsing ? 'This square' : 'Your plot'}
+        {plot && <> · <span className="tabular ml-1 font-medium text-forest">{formatHa(areaHa(plot.coordinates[0]))}</span></>}
+        <button type="button" onClick={onCancel} className="ml-auto cursor-pointer font-medium text-green-mid underline underline-offset-2 hover:text-forest">
+          Cancel
+        </button>
+      </p>
+      <h1 className="mt-2 text-[2.5rem] leading-[1.02] tracking-[-0.02em]">Reading the records…</h1>
+
+      <div aria-hidden="true" className={tabRow} style={tabCols(ids)}>
+        {ids.map((id, k) => (
+          <span key={id} style={{ animationDelay: `${k * 120}ms` }} className={`${tabLook(k === 0)} ${k === 0 ? '' : 'text-ink-mute/70 motion-safe:animate-pulse'}`}>
+            {upper(id)}
+          </span>
+        ))}
+      </div>
+
+      <div className={answerCard}>
+        <div className="flex items-center gap-4 px-4 py-3.5">
+          <div className="min-w-0 flex-1">
+            <p className="text-[0.8125rem] text-ink-mute">Has it flooded?</p>
+            <span aria-hidden="true" className={`mt-2 block h-3.5 w-3/4 ${bar}`} />
+          </div>
+          <span aria-hidden="true" className={`h-6 w-16 rounded-[3px] ${bar}`} />
+        </div>
+        <div aria-hidden="true" className="flex items-center gap-4 px-4 pb-3.5">
+          <span className={`h-9 w-[184px] rounded-lg ${bar}`} />
+          <span className={`h-2 flex-1 ${bar}`} />
+        </div>
+        <div className="border-t border-forest/10 px-4 pb-4 pt-4">
+          <span aria-hidden="true" className={`block h-3 w-full ${bar}`} />
+          <span aria-hidden="true" className={`mt-2.5 block h-3 w-2/5 ${bar}`} />
+          {/* The empty calendar, a row per year, with the scan passing over it */}
+          <div aria-hidden="true" className="relative mt-4 overflow-hidden">
+            <div className="grid grid-cols-[2.5rem_repeat(12,minmax(0,1fr))] gap-1 text-[0.6875rem] text-ink-mute">
+              <span />
+              {'JFMAMJJASOND'.split('').map((m, i) => <span key={i} className="text-center">{m}</span>)}
+              {Array.from({ length: 11 }, (_, r) => (
+                <Fragment key={r}>
+                  <span className="h-1.5 w-6 self-center rounded-full bg-cream-soft" />
+                  {Array.from({ length: 12 }, (_, c) => <span key={c} className="aspect-square rounded-[1px] bg-cream-soft" />)}
+                </Fragment>
+              ))}
+            </div>
+            <div className="lh-scan absolute inset-y-0 left-0 w-[30%] bg-[linear-gradient(90deg,rgba(197,245,74,0)_0%,rgba(197,245,74,0.35)_80%,rgba(197,245,74,0.8)_100%)]" />
+          </div>
+          <p className="mt-3 text-[0.8125rem] text-ink-mute">Sentinel-1 radar passes, ground motion and elevation, for this exact shape.</p>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw, onRun, onSamples, onCancel, similar, onSimilar, onSquare, onHover, browsing }: {
   check: Check
   floods: Floods
@@ -565,23 +628,7 @@ function CheckPanel({ check, plot, tool, zoomedIn, use, floods, onFloods, onDraw
       />
     )
 
-  if (check.at === 'loading')
-    return (
-      <div aria-live="polite">
-        <h1 className="text-[2.5rem] leading-[1.02] tracking-[-0.02em]">Reading the records…</h1>
-        <p className="mt-3 text-ink-soft">
-          Radar passes, ground motion and elevation for this exact shape.{' '}
-          <button type="button" onClick={onCancel} className="cursor-pointer font-medium text-green-mid underline underline-offset-2 hover:text-forest">
-            Cancel
-          </button>
-        </p>
-        <div className="mt-6 space-y-4">
-          {ANSWERS.map(({ id, question }) => (
-            <div key={id} className={`${card} h-[132px] motion-safe:animate-pulse`}><p className="font-medium text-ink-mute">{question}</p></div>
-          ))}
-        </div>
-      </div>
-    )
+  if (check.at === 'loading') return <Reading plot={plot} browsing={browsing !== null} onCancel={onCancel} />
 
   // Live steps: the one you're on is lime, finished ones get a tick
   const drawing = tool !== null && tool !== 'text' && tool !== 'edit'
@@ -691,7 +738,8 @@ function NavItem({ active, onClick, children }: { active: boolean; onClick: () =
         type="button"
         onClick={onClick}
         aria-current={active ? 'page' : undefined}
-        className={`nav-link cursor-pointer rounded-lg px-3 py-2 text-[1.0625rem] font-medium ${active ? 'text-forest' : 'text-ink-soft hover:text-forest'}`}
+        // before:hidden: no hover dot here, the green dot only marks the current tab
+        className={`nav-link cursor-pointer rounded-lg before:hidden px-3 py-2 text-[1.0625rem] font-medium ${active ? 'text-forest' : 'text-ink-soft hover:text-forest'}`}
       >
         {active && <span aria-hidden="true" className="absolute left-0 top-1/2 size-1.5 -translate-x-0.5 -translate-y-1/2 rounded-full bg-green-mid" />}
         {children}

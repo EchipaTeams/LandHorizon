@@ -5,7 +5,7 @@ import {
   SIMILAR_MAX_HA, solarShort, squareAnswers, statusOf, TRACKS, upper, type Answer, type AnswerId, type Evidence, type Location,
   type Square, type Status,
 } from '../api/display'
-import { Fold, StatusChip } from './Bits'
+import { Fold, LABEL, StatusChip } from './Bits'
 import type { Report } from '../lib/account'
 import { GroundChart, HeightChart } from './Charts'
 import { FloodStrip, type Floods } from './Floods'
@@ -198,7 +198,13 @@ type Stop = { id: string; short: string; q: string; answer: string; status: Stat
 /** Each tab's width: whole pixels (a fractional edge puts the foot's rounding a pixel off), its name plus ~8px a side.
  *  All even, like the 12px gaps, so the centred row lands on whole pixels too. Six fit the 480px panel with 22px to spare
  *  each side, so the card's top corners stay in view. */
-const TAB_W: Record<string, number> = { flood: 52, height: 58, ground: 64, location: 72, likely: 52, nearby: 62 }
+export const TAB_W: Record<string, number> = { flood: 52, height: 58, ground: 64, location: 72, likely: 52, nearby: 62 }
+/** The tab row, a tab and the answer card, shared with the loading view (ReportPage) so both have the same shape */
+export const tabRow = 'sticky -top-4 z-10 -mx-2 mt-4 grid items-end justify-center gap-3 bg-cream px-[calc(0.5rem+22px)] pt-1.5'
+export const tabCols = (ids: string[]) => ({ gridTemplateColumns: ids.map((id) => `${TAB_W[id] ?? 64}px`).join(' ') })
+export const tabLook = (on: boolean) =>
+  `relative flex items-center justify-center border border-forest/15 text-[0.8125rem] leading-tight ${on ? 'lh-tab-on z-10 -mb-px h-[37px] rounded-t-[14px] border-b-0 bg-paper pb-px font-semibold text-forest' : 'mb-1 h-[30px] rounded-[14px] bg-cream-soft font-medium text-ink-soft'}`
+export const answerCard = 'rounded-[14px] border border-forest/15 bg-paper text-forest shadow-[0_24px_48px_-28px_rgba(4,20,15,0.7)]'
 
 function Sections({ stops }: { stops: Stop[] }) {
   const [id, setId] = useState(stops[0].id)
@@ -219,7 +225,7 @@ function Sections({ stops }: { stops: Stop[] }) {
   // One box around tabs and card: the tabs stick only while their card is in view, not over the sections below it
   return (
     <div>
-      <div role="tablist" aria-label="Report sections" onKeyDown={onKey} className="sticky -top-4 z-10 -mx-2 mt-4 grid items-end justify-center gap-3 bg-cream px-[calc(0.5rem+22px)] pt-1.5" style={{ gridTemplateColumns: stops.map((s) => `${TAB_W[s.id] ?? 64}px`).join(' ') }}>
+      <div role="tablist" aria-label="Report sections" onKeyDown={onKey} className={tabRow} style={tabCols(stops.map((s) => s.id))}>
         {stops.map((s, k) => {
           const on = k === i
           return (
@@ -233,9 +239,17 @@ function Sections({ stops }: { stops: Stop[] }) {
               aria-controls={`answer-${s.id}`}
               tabIndex={on ? 0 : -1}
               onClick={() => setId(s.id)}
-              className={`relative flex cursor-pointer items-center justify-center border border-forest/15 text-[0.8125rem] leading-tight motion-safe:transition-colors ${on ? 'lh-tab-on z-10 -mb-px h-[37px] rounded-t-[14px] border-b-0 bg-paper pb-px font-semibold text-forest' : 'mb-1 h-[30px] rounded-[14px] bg-cream-soft font-medium text-ink-soft hover:bg-paper/60'}`}
+              className={`${tabLook(on)} cursor-pointer motion-safe:transition-colors ${on ? '' : 'hover:bg-paper/60'}`}
             >
               {s.short}
+              {/* Something found: a "!" badge on the tab's corner (inline it would widen a full row and push the open
+                  tab's foot off the card's rounded corner). Only flagged answers are marked */}
+              {s.status === 'flagged' && (
+                <span aria-hidden="true" className="absolute -left-1.5 -top-1.5 grid size-3.5 place-items-center rounded-full bg-forest text-[0.5625rem] font-bold leading-none text-lime ring-2 ring-cream">
+                  !
+                </span>
+              )}
+              {s.status && <span className="sr-only">: {LABEL[s.status]}</span>}
             </button>
           )
         })}
@@ -243,7 +257,7 @@ function Sections({ stops }: { stops: Stop[] }) {
 
       {/* Remounted on every switch: the card fades in and its numbers and charts play again */}
       <div key={cur.id} role="tabpanel" id={`answer-${cur.id}`} aria-labelledby={`tab-${cur.id}`} className="lh-swap">
-        <div className={`rounded-[14px] border border-forest/15 bg-paper text-forest shadow-[0_24px_48px_-28px_rgba(4,20,15,0.7)]`}>
+        <div className={answerCard}>
           <div className="flex items-center gap-4 px-4 py-3.5">
             <h2 className="min-w-0 flex-1 font-sans text-[1rem] font-medium tracking-normal">
               <span className="block text-[0.8125rem] font-normal text-ink-mute">{cur.q}</span>
