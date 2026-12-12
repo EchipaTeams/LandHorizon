@@ -2,10 +2,12 @@
 
 ## Sara: what to do next
 
-1. **Test on a real phone** (iPhone Safari and Android Chrome): `npm run dev -- --host` in `web/`, open the LAN URL, try `/report`. Check the list under "Where things stand" → "Never tested on a real phone".
-2. **Build the one-time swipe nudge** (see "Decisions mibu made"; not built yet).
-3. **Get mibu's answers** to "Open questions" 1 (station marks) and 2 (phone wording) before building them.
-4. **Pick from "Smaller items"** what's worth doing before the PR.
+1. **Read the impeccable critique**: `web/.impeccable/critique/2026-12-11T16-29-24Z__src-report-reportpage-tsx.md` (score 28/40, no P0, 3 P1). Commit `1090b68` already fixed its "Fixed same day" list. What's still open is in that file's "Open" line, in "Open questions" 1–2 and in "Smaller items" below.
+2. **Sara decides what to fix.** mibu's call (12 Dec): if Sara thinks all of it should be fixed, go ahead without asking. Two limits:
+   - "Decisions mibu made" stay as decided: no warm accent for flagged; the swipe hint is a one-time nudge.
+   - Open question 1(b), flagging sinking ground, is a data rule: it needs the team's OK and an update to `docs/architecture.md` (see `AGENTS.md`).
+3. **Test on a real phone** (iPhone Safari and Android Chrome): `npm run dev -- --host` in `web/`, open the LAN URL, try `/report`. Check the list under "Where things stand" → "Never tested on a real phone".
+4. **Build the one-time swipe nudge** (see "Decisions mibu made"; not built yet).
 5. **Open the PR** `phone-report` → `main` and use **Squash and merge**, so the "WIP" commit message doesn't land on main. Merging doesn't change the live site; production deploys from the Vercel CLI (see below).
 
 ## Where things stand
@@ -35,7 +37,7 @@
 - **Flagged keeps the brand greens.** No warm or amber accent: the filled "!" versus the ring already separates flagged from fine.
 - **Swipe hint: a one-time nudge, no text.** On the first report in this browser only, the pager slides about 24 px toward Height and back, once. It's off for reduced motion. Remember "seen" in localStorage, like the other `landhorizon.*` keys in `ReportPage.tsx`. **Not built yet.**
 
-## Open questions for mibu (no answer yet)
+## Open questions (Sara decides; see "Sara: what to do next")
 
 1. **Station marks** (he deferred this; it may need the team, since it touches data rules).
    - Today, Likely, Location and Nearby show an empty ring because they have no verdict. Ground shows a green "not flagged" dot even at -5.9 mm a year, while the Likely page says "ground high" and the Summary warns about foundations. A buyer reading the line sees "2 flagged, rest fine".
