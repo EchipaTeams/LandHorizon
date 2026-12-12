@@ -1,0 +1,8 @@
+# Media lives on the team Drive (folder "Demo video"), not in git: the repo is public and these are big or third-party
+*.mp4
+*.webm
+*.wav
+studio/public/olx-logo.png
+studio/public/plot-photo.jpg
+take/events.final.json
+out/
