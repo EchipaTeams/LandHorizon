@@ -208,7 +208,8 @@ export function MapTopBar({ layer, notice, onLayer, onPlace }: { layer: Layer; n
   )
 }
 
-export function PlaceSearch({ onPick }: { onPick: (bbox: BBox) => void }) {
+/** short: the phone's placeholder, which at 320px can't fit the area's name (the aria-label keeps it) */
+export function PlaceSearch({ onPick, short = false }: { onPick: (bbox: BBox) => void; short?: boolean }) {
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<{ name: string; bbox: BBox }[] | null>(null)
   const busy = useRef(false)
@@ -240,7 +241,7 @@ export function PlaceSearch({ onPick }: { onPick: (bbox: BBox) => void }) {
       <input
         value={q}
         onChange={(e) => (setQ(e.target.value), setHits(null))}
-        placeholder="Search a place in Galați"
+        placeholder={short ? 'Search a place' : 'Search a place in Galați'}
         aria-label="Search a place in the Galați area"
         enterKeyHint="search"
         className="h-10 w-60 rounded-[9px] bg-cream/80 pl-9 pr-3 text-[0.9375rem] outline-none placeholder:text-ink-mute focus:bg-white focus:ring-2 focus:ring-lime max-lg:h-11 max-lg:w-full max-lg:text-base"
