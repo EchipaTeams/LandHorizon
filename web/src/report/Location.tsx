@@ -18,7 +18,7 @@ export function TrackSwitch({ track, onTrack, small = false }: { track: Track | 
           type="button"
           onClick={() => onTrack(t)}
           aria-pressed={track === t}
-          className={`cursor-pointer rounded-[7px] transition-colors ${small ? 'px-2.5 py-1' : 'px-3 py-1.5'} ${track === t ? 'bg-forest text-on-dark' : 'text-ink-soft hover:text-forest'}`}
+          className={`cursor-pointer rounded-[7px] transition-colors ${small ? 'px-2.5 py-1' : 'px-3 py-1.5'} max-lg:min-h-11 max-lg:py-2.5 ${track === t ? 'bg-forest text-on-dark' : 'text-ink-soft hover:text-forest'}`}
         >
           {TRACKS[t]}
         </button>

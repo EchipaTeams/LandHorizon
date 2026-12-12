@@ -103,6 +103,7 @@ export function PlotMap({
   highlight,
   onSquare,
   plotLabel = 'Your plot',
+  inset,
 }: {
   ref: Ref<PlotMapHandle>
   onReady: () => void
@@ -118,6 +119,8 @@ export function PlotMap({
   squares: Square[]
   /** The square whose card is hovered in the list */
   highlight: string | null
+  /** Phones: the top bar and the sheet's peek cover the map's edges; framing keeps the plot in the part between them */
+  inset?: { top: number; bottom: number }
   onSquare: (square: Square) => void
   /** The callout's name for the plot on the map: "Better plot 2" when one of the better plots is open */
   plotLabel?: string
@@ -141,8 +144,21 @@ export function PlotMap({
   const lastRing = useRef<number[][] | null>(null)
   const waterSvg = useRef<SVGSVGElement>(null)
   const water = useRef<ReturnType<typeof createWater>>(null)
+  // While the flood map is open: its framing, run again when a phone's sheet makes room (the inset changes)
+  const fitFloods = useRef<(() => void) | null>(null)
   // Bumped when a plot is finished or shown, so its callout draws itself once (not on every edit drag)
   const [drawn, setDrawn] = useState(0)
+  // Phones frame between the top bar and the sheet's peek, with a small margin; desktop keeps its own paddings. Added to
+  // each fit, not set with setPadding: that is a jumpTo, and it would stop a fit already flying to a plot
+  const insetNow = useRef(inset)
+  insetNow.current = inset
+  type Pad = { top: number; bottom: number; left: number; right: number }
+  const pad = (desktop: Pad | number, small: Pad | number = 28): Pad | number => {
+    const i = insetNow.current
+    if (!i) return desktop
+    const s = typeof small === 'number' ? { top: small, bottom: small, left: small, right: small } : small
+    return { ...s, top: s.top + i.top, bottom: s.bottom + i.bottom }
+  }
   // The map's click handler is registered once: it reads the latest squares and callback from here
   const latest = useRef({ squares, onSquare })
   useEffect(() => void (latest.current = { squares, onSquare }))
@@ -159,8 +175,13 @@ export function PlotMap({
     const m = map.current!
     const pts = ring.slice(0, -1)
     const east = pts.reduce((a, b) => (b[0] > a[0] ? b : a))
-    const flip = m.project(east as [number, number]).x + LABEL_W > m.getContainer().clientWidth
-    label.current!.setLngLat((flip ? pts.reduce((a, b) => (b[0] < a[0] ? b : a)) : east) as [number, number]).addTo(m)
+    const west = pts.reduce((a, b) => (b[0] < a[0] ? b : a))
+    const right = m.getContainer().clientWidth - m.project(east as [number, number]).x
+    // Its real width once drawn (short while drawing, wider with its button); runs left only when the right is too narrow
+    // and the left has more room
+    const w = labelEl.offsetWidth || LABEL_W
+    const flip = right < w && m.project(west as [number, number]).x > right
+    label.current!.setLngLat((flip ? west : east) as [number, number]).addTo(m)
     return flip
   }
 
@@ -168,7 +189,7 @@ export function PlotMap({
     const m = new MapLibre({
       container: box.current!,
       bounds: [W, S, E, N],
-      fitBoundsOptions: { padding: { top: 110, bottom: 60, left: 60, right: 60 } },
+      fitBoundsOptions: { padding: pad({ top: 110, bottom: 60, left: 60, right: 60 }, 16) },
       maxZoom: 19,
       attributionControl: { compact: true },
       style: {
@@ -261,7 +282,7 @@ export function PlotMap({
       // The hero's entrance: the photo settles from a slight zoom
       if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
         m.jumpTo({ zoom: m.getZoom() + 0.6 })
-        m.fitBounds([W, S, E, N], { padding: { top: 110, bottom: 60, left: 60, right: 60 }, duration: 1800, easing: (t) => (t === 1 ? 1 : 1 - 2 ** (-10 * t)) })
+        m.fitBounds([W, S, E, N], { padding: pad({ top: 110, bottom: 60, left: 60, right: 60 }, 16), duration: 1800, easing: (t) => (t === 1 ? 1 : 1 - 2 ** (-10 * t)) })
       }
       onReady()
     })
@@ -336,13 +357,16 @@ export function PlotMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void fitFloods.current?.(), [inset?.bottom])
+
   function frame() {
     const squares = latest.current.squares
     if (!squares.length) return
     const pts = [...(lastRing.current ?? []), ...squares.flatMap((sq) => sq.polygon.coordinates[0])]
     const lons = pts.map((p) => p[0])
     const lats = pts.map((p) => p[1])
-    map.current!.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: { top: 120, bottom: 70, left: 130, right: 130 }, maxZoom: 16 })
+    map.current!.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: pad({ top: 120, bottom: 70, left: 130, right: 130 }, 40), maxZoom: 16 })
   }
 
   // Similar plots arrive (or go): draw them, then frame the plot and every square together
@@ -436,10 +460,10 @@ export function PlotMap({
       setDrawn((n) => n + 1)
       const lons = plot.coordinates[0].map((p) => p[0])
       const lats = plot.coordinates[0].map((p) => p[1])
-      map.current!.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: 160, maxZoom: 17 })
+      map.current!.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: pad(160, 48), maxZoom: 17 })
     },
     fitBounds(bbox) {
-      map.current!.fitBounds(bbox, { padding: 80, maxZoom: 16 })
+      map.current!.fitBounds(bbox, { padding: pad(80, 24), maxZoom: 16 })
     },
     frameSquares: frame,
     async snapshot(plot) {
@@ -462,6 +486,7 @@ export function PlotMap({
       for (const id of FM_LAYERS) if (m.getLayer(id)) m.removeLayer(id)
       for (const id of FM_SOURCES) if (m.getSource(id)) m.removeSource(id)
       labelEl.style.visibility = fm ? 'hidden' : '' // the player names what is on the map; the plot's label would sit under it
+      fitFloods.current = null
       if (!fm) return water.current!.clear()
       if (!m.hasImage('fm-hatch')) m.addImage('fm-hatch', hatch(), { pixelRatio: 2 })
       m.addSource('fm-not-seen', { type: 'geojson', data: fm.not_seen ?? NONE })
@@ -472,8 +497,14 @@ export function PlotMap({
       water.current!.show(fm, plot)
       const lons = plot.coordinates[0].map((p) => p[0])
       const lats = plot.coordinates[0].map((p) => p[1])
-      // The plot right of the date (top left), above the timeline (bottom)
-      m.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: { top: 110, bottom: 200, left: 430, right: 100 }, maxZoom: 17.5 })
+      // The plot right of the date (top left), above the timeline (bottom); on a phone, between the date and the player card
+      // (the inset already clears the bar and the sheet; the player stands 50 px taller than the tools it replaces)
+      fitFloods.current = () =>
+        m.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], {
+          padding: pad({ top: 110, bottom: 200, left: 430, right: 100 }, { top: 140, bottom: 56, left: 20, right: 20 }),
+          maxZoom: 17.5,
+        })
+      fitFloods.current()
     },
     floodDay(index) {
       water.current!.day(index)
@@ -498,6 +529,7 @@ export function PlotMap({
       <div ref={box} className="size-full" />
       <svg ref={waterSvg} aria-hidden="true" style={{ display: 'none' }} className="pointer-events-none absolute inset-0 size-full" />
       {area &&
+        !(inset && area.done) &&
         createPortal(
           // Like the hero's callouts: the corner pings, the survey line draws out, then the label rises in
           // Flipped (west side): the row runs right-to-left and slides left by its width, so the dot stays on the corner
@@ -509,7 +541,7 @@ export function PlotMap({
             <span className="relative size-2 shrink-0 rounded-full bg-lime ring-2 ring-forest-deep/40">
               {area.done && <span className="lh-ping absolute inset-0 rounded-full bg-lime" />}
             </span>
-            <span className={`dots-x w-12 shrink-0 text-white/80 ${area.done ? 'lh-draw' : ''}`} style={area.flip ? { transformOrigin: 'right center' } : undefined} />
+            <span className={`dots-x w-12 shrink-0 text-white/80 max-lg:w-6 ${area.done ? 'lh-draw' : ''}`} style={area.flip ? { transformOrigin: 'right center' } : undefined} />
             <div style={{ '--d': '160ms', '--y': '6px' } as CSSProperties} className={`${area.done ? 'lh-in' : ''} max-w-[230px] rounded-[10px] border border-forest/10 bg-paper/95 px-3.5 py-2.5 text-forest shadow-[0_8px_30px_-12px_rgba(8,32,25,0.45)]`}>
               <p className="text-[0.75rem] text-ink-mute">{area.done ? plotLabel : 'Drawing…'}</p>
               <p className="tabular font-display text-[1.5rem] leading-tight">{formatHa(area.ha)}</p>

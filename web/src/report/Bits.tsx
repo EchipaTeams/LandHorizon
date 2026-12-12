@@ -3,7 +3,7 @@ import { CaretDown } from '@phosphor-icons/react'
 import type { Status } from '../api/display'
 
 // incomplete reads as Unknown, like every unknown answer
-const LABEL: Record<Status, string> = { flagged: 'Flagged', not_flagged: 'Not flagged', incomplete: 'Unknown', measured: 'Measured' }
+export const LABEL: Record<Status, string> = { flagged: 'Flagged', not_flagged: 'Not flagged', incomplete: 'Unknown', measured: 'Measured' }
 const hatch = 'bg-[repeating-linear-gradient(135deg,#e8e2d2_0_3px,transparent_3px_6px)]'
 
 export function StatusChip({ status }: { status: Status }) {

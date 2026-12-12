@@ -211,8 +211,23 @@ Rules:
 - **Opening a square:** it opens as its own report (one `/evidence` request), headed "Better plot 2 of 5 · Back to your plot", without "Check another plot" (Back is the way on). Back shows the plot's report and list again with no request, and the squares stay on the map meanwhile. The browser's Back button isn't used: the page keeps no history anywhere else either.
 - **Wording:** never "lower risk". The site gives no risk answer, and a square is only higher with no flood date, not safer than a plot that never flooded. Water under 5 % in every pass shows as "Small patches (x %)", not as a flood.
 - **Mock mode** shows a note instead of the button: no invented squares. So does a plot of 100 ha or more.
-- **Left out:** the squares in the PDF, and a phone layout (the whole report page has none yet).
+- **Left out:** the squares in the PDF. On a phone, Nearby is a station on the report's survey line like any other answer (see "Report page on a phone" below).
 - **Location isn't part of "better"** (Sara, 9 Dec 2026): within 10 km the location card's limits (a town within 25 km, a main road within 3 or 5 km, …) almost always give a square the plot's own verdict; an opened square's report shows its location answer anyway; and filtering on it would need the homes/industry pick and the user's moved limits in the request, a contract change.
+
+**Report page on a phone** (mibu, 11 Dec 2026; branch `phone-report`). Below 1024 px (the landing's `lg` split) `/report` is
+a full-screen map with a paper sheet over it; the desktop layout is unchanged above that width.
+- **The sheet** (`web/src/report/Sheet.tsx`) has two heights: down, it shows only its top, so the map stays big; up, it
+  reads. Drag it (GSAP moves it, so a drag can catch it mid-way) or tap its handle. Picking a plot, a tool or the flood map
+  brings it down; Example plots, How it works and My reports bring it up.
+- **The report is a transect** (`Transect` in `Answers.tsx`): every answer is a station on a dotted survey line, its status
+  on its mark (filled "!" flagged, green dot not flagged, hatched unknown), so the whole verdict reads without opening
+  anything. One page per answer, side by side: swipe (native scroll-snap) or tap a station; the lime marker follows the
+  swipe 1:1. The last station, Summary, holds "What this means", Copy link, the PDF and "Check another plot". The peek ends
+  at the same depth on every page and in the loading view, so nothing moves while swiping or when the answers land.
+- **Around the map:** one top bar (home mark, place search, menu); the tool rail becomes a strip above the sheet with
+  Draw, Edit, Undo, Clear, Locate, and More (the other shapes, Note, Redo, Recent). The map frames plots between the bar
+  and the sheet (`inset` on `PlotMap`, added to each fit: `setPadding` would stop a fit in flight). Zoom buttons and the
+  scale are hidden (pinch zooms; the sheet gives the size); the Esri credits stay visible above the tools.
 
 **Not deployed yet.** The Caddyfile already lets `/similar` through, sharing `/evidence`'s rate limits (10 a minute per visitor, 30 for everyone: both cost about the same). Going live needs:
 - the `candidates/` folder in the server's data folder (`CANDIDATES_DIR`)
