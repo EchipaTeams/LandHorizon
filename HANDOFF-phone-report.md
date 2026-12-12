@@ -1,19 +1,32 @@
-# Handoff: `/report` on phones (LandHorizon), 11 Dec 2026
+# Handoff: `/report` on phones (LandHorizon), 11 Dec 2026, updated 12 Dec
+
+## Sara: what to do next
+
+1. **Test on a real phone** (iPhone Safari and Android Chrome): `npm run dev -- --host` in `web/`, open the LAN URL, try `/report`. Check the list under "Where things stand" → "Never tested on a real phone".
+2. **Build the one-time swipe nudge** (see "Decisions mibu made"; not built yet).
+3. **Get mibu's answers** to "Open questions" 1 (station marks) and 2 (phone wording) before building them.
+4. **Pick from "Smaller items"** what's worth doing before the PR.
+5. **Open the PR** `phone-report` → `main` and use **Squash and merge**, so the "WIP" commit message doesn't land on main. Merging doesn't change the live site; production deploys from the Vercel CLI (see below).
 
 ## Where things stand
 
-- **Repo:** `/home/mibu/rospin/LandHorizon`.
-- **Branch:** `phone-report`. It was cut from `final-touches` and is local only: not pushed, no PR.
+- **Repo:** LandHorizon.
+- **Branch:** `phone-report`, pushed to GitHub, no PR yet. It was cut from `final-touches`, so it already holds that branch's one commit (`e467241`): one PR from `phone-report` covers both.
 - **Commits** on top of `final-touches` (read their messages and diffs for the details):
   - `2763177`: the phone layout itself.
   - `790d79c`: the tool strip fits any width, the map credits sit on one line, the flood map gets the screen.
   - `1090b68`: 11 fixes from an impeccable critique.
+  - `cc233b4`: this handoff.
+  - 12 Dec: `main` (up to #53) merged in, no conflicts.
+- **Checked 12 Dec, after merging main:** `npm run build` passes, `npm test` 53/53. The branch merges into `main` without conflicts.
+- **Live site:** on 12 Dec, mibu deployed this branch (plus main) to production, so https://landhorizon.eu already runs the phone report. Production has no `VITE_MOCK`, so it uses the real API. Vercel's **Preview** environment has `VITE_MOCK` set, so a preview deploy shows the mock answer.
+- **Deploying:** from `web/`, `npx vercel deploy --prod`. It needs `web/vercel.json` (which forwards `/evidence`, `/flood-map` and `/similar` to the API and sets security headers) and `web/.vercelignore`. mibu keeps both out of git for now: ask mibu for them before deploying, or the report can't reach the API.
 - **To undo all of it:** `git switch final-touches`. The branch stays.
-- **Not mine, leave alone:** a modified `.gitignore` and the untracked `web/.vercelignore` and `web/vercel.json` were already uncommitted before this work. The untracked `web/.impeccable/` is the critique snapshot; decide whether to gitignore it.
+- **Uncommitted on mibu's machine, on purpose:** the `.gitignore` line for `.vercel/` and the two Vercel files above. The untracked `web/.impeccable/` is the critique snapshot; decide whether to gitignore it.
 - **The design is documented** in `docs/architecture.md`, section "Report page on a phone" (committed in `2763177`).
 - **Phone code:** the new `web/src/report/Sheet.tsx`; `Transect` and `StationDot` in `Answers.tsx`; `ToolStrip` in `Toolbar.tsx`; `PhoneMenu` and the `phone` branches in `ReportPage.tsx`; the `inset` prop in `PlotMap.tsx`; `.lh-phone-map` rules in `styles.css`. Desktop (≥1024 px) is unchanged.
-- **Checks:** `npx tsc -b` and `npm run lint` are clean; `npm test` passed 53/53 after the first commit and wasn't re-run after the later two. The detector (`detect.mjs`) found nothing.
-- **Visual checks** used Playwright scripts at 320, 360, 375 and 390 px against the dev server at `http://localhost:5173/report` (real API). The scripts are in the session scratchpad, which may be cleared. Playwright is importable from `/home/mibu/rospin/demo-repository/design-research/capture/node_modules/playwright/index.mjs`.
+- **Checks (11 Dec):** `npx tsc -b` and `npm run lint` were clean; the detector (`detect.mjs`) found nothing. Re-checked 12 Dec: see above.
+- **Visual checks** used Playwright scripts at 320, 360, 375 and 390 px against the dev server at `http://localhost:5173/report` (real API). The scripts were temporary and are gone. Playwright is installed in mibu's `demo-repository/design-research/capture/` (not in this repo).
 - **Never tested on a real phone.** Untested: iOS Safari's bottom bar, how `touch-action` sorts swipe from drag, safe areas, landscape, and reduced motion. To try it, run `npm run dev -- --host` in `web/` and open the LAN URL.
 - **Mouse dragging** the sheet failed in the emulator; touch drag (via CDP) and tapping the handle work.
 
@@ -34,7 +47,7 @@
 2. **Wording on phones** (not answered):
    - (a) At 320 px the search placeholder is cut ("Search a place in Ga"). Proposed: "Search a village" below 1024 px only.
    - (b) The flood answer "Water seen on 100% of the part of the plot the radar could judge" needs two reads. Proposed: lead with the count ("Flooded in 4 of 11 years"). That text comes from `display` and is shared with desktop and the PDF, so it's not phone-only.
-3. **Ship it?** Push `phone-report` and open a PR into `main`, or merge into `final-touches` first? Production deploys from the Vercel CLI, not from GitHub (see `docs/architecture.md` and the plot-page handoff in the demo-repository).
+3. ~~**Ship it?**~~ Answered 12 Dec: one PR from `phone-report` into `main`, squash merge. Production deploys from the Vercel CLI, not from GitHub (see `docs/architecture.md`).
 
 ## Smaller items the critique found but nobody decided
 
