@@ -13,6 +13,7 @@ import { LocationBody } from './Location'
 import { SolarBody } from './Solar'
 import type { Use } from './ReportPage'
 import { at, card, outlineBtn, longDate } from './ui'
+import { read, write } from '../lib/account'
 import { gsap, prefersReducedMotion } from '../lib/gsap'
 
 /** The one-line disclaimer (the PDF says the same at more length: sheet.ts) */
@@ -65,6 +66,8 @@ export function ReportView({ report, saved, hint, use, floods, onFloods, onRun, 
     q: 'How likely is it to happen again?',
     answer: l ? `Flooding ${l.flood.level} · ground ${l.ground.level}` : 'Not in this report',
     status: null,
+    // No verdict (no chip, not in the tally), but a High level gets the "!" on its tab and station: worth a look
+    alert: l?.flood.level === 'high' || l?.ground.level === 'high',
     body: l ? <LikelihoodBody l={l} /> : (
       <p className="mt-3 text-[0.9375rem] leading-relaxed text-forest">
         The server that made this report doesn't send the likelihood yet. Reports from the updated server show it here, and a saved report shows it once checked again.
@@ -230,7 +233,8 @@ function locationStop(d: Evidence, loc: Location, use: Use): Stop {
   }
 }
 
-type Stop = { id: string; short: string; q: string; answer: string; status: Status | null; extra?: ReactNode; body: ReactNode }
+/** alert: the "!" on an answer with no verdict (Likely, when a level is High) */
+type Stop = { id: string; short: string; q: string; answer: string; status: Status | null; alert?: boolean; extra?: ReactNode; body: ReactNode }
 
 /** The report's menu, as bookmarks: a tab per question, named only (the verdict is in the card's header). Tabs not
  *  chosen float above the card as small bubbles (same rounding all round); the chosen one drops onto the card and is
@@ -286,13 +290,14 @@ function Sections({ stops }: { stops: Stop[] }) {
             >
               {s.short}
               {/* Something found: a "!" badge on the tab's corner (inline it would widen a full row and push the open
-                  tab's foot off the card's rounded corner). Only flagged answers are marked */}
-              {s.status === 'flagged' && (
+                  tab's foot off the card's rounded corner). Flagged answers are marked, and Likely when a level is High */}
+              {(s.status === 'flagged' || s.alert) && (
                 <span aria-hidden="true" className="absolute -left-1.5 -top-1.5 grid size-3.5 place-items-center rounded-full bg-forest text-[0.5625rem] font-bold leading-none text-lime ring-2 ring-cream">
                   !
                 </span>
               )}
               {s.status && <span className="sr-only">: {LABEL[s.status]}</span>}
+              {s.alert && <span className="sr-only">: high</span>}
             </button>
           )
         })}
@@ -327,14 +332,27 @@ function tally(stops: Stop[]) {
 
 const hatchDot = 'bg-[repeating-linear-gradient(135deg,rgba(13,46,35,0.28)_0_1.5px,transparent_1.5px_4px)]'
 
-/** A station's mark on the survey line: its status at a glance (the desktop tab's "!" when something was found) */
-function StationDot({ status, end }: { status: Status | null; end?: boolean }) {
-  const ring = 'grid size-[22px] place-items-center rounded-full'
-  if (status === 'flagged') return <span className={`${ring} bg-forest text-[0.6875rem] font-bold leading-none text-lime`}>!</span>
-  if (status === 'incomplete') return <span className={`${ring} bg-paper ${hatchDot} ring-1 ring-forest/30`} />
-  if (status === 'not_flagged' || status === 'measured') return <span className={`${ring} bg-paper ring-[1.5px] ring-green-mid`}><span className="size-2 rounded-full bg-green-mid" /></span>
-  return <span className={`${ring} bg-paper ring-[1.5px] ring-forest/30`}>{end && <span className="size-2 rounded-[1.5px] bg-forest" />}</span>
+type Mark = 'alert' | 'fine' | 'unknown' | 'none' | 'end'
+const markOf = (s: Stop, end: boolean): Mark =>
+  end ? 'end' : s.status === 'flagged' || s.alert ? 'alert' : s.status === 'incomplete' ? 'unknown' : s.status ? 'fine' : 'none'
+
+/** A station's mark on the survey line: its status at a glance (the desktop tab's "!" when something was found). An
+ *  answer with no verdict (Location with no pick, Nearby, Likely) gets a dash, not an empty ring that reads as fine.
+ *  small: the legend's copy */
+function StationDot({ mark, small = false }: { mark: Mark; small?: boolean }) {
+  const ring = `grid place-items-center rounded-full ${small ? 'size-3.5' : 'size-[22px]'}`
+  const dot = small ? 'size-1.5' : 'size-2'
+  if (mark === 'alert') return <span className={`${ring} bg-forest font-bold leading-none text-lime ${small ? 'text-[0.5rem]' : 'text-[0.6875rem]'}`}>!</span>
+  if (mark === 'unknown') return <span className={`${ring} bg-paper ${hatchDot} ring-1 ring-forest/30`} />
+  if (mark === 'fine') return <span className={`${ring} bg-paper ring-[1.5px] ring-green-mid`}><span className={`${dot} rounded-full bg-green-mid`} /></span>
+  if (mark === 'none') return <span className={`${ring} bg-paper ring-[1.5px] ring-forest/30`}><span className={`${small ? 'w-1.5' : 'w-2'} h-[1.5px] rounded-full bg-forest/45`} /></span>
+  return <span className={`${ring} bg-paper ring-[1.5px] ring-forest/30`}><span className={`${dot} rounded-[1.5px] bg-forest`} /></span>
 }
+
+const LEGEND: [Mark, string][] = [['alert', 'Worth a look'], ['fine', 'Not flagged'], ['unknown', 'Unknown'], ['none', 'No verdict']]
+
+// The phone report's first time in this browser: the marks' legend under the stations, and one nudge of the pages
+const PHONE_INTRO_KEY = 'landhorizon.phone-intro'
 
 /** Phone: the report as a transect. Every answer is a station on a dotted survey line, its status on its mark, so the
  *  whole verdict reads at once without opening anything. Under the line, one page per answer, side by side: swipe
@@ -351,6 +369,7 @@ function Transect({ stops, summary, end, low }: { stops: Stop[]; summary: string
   const [depth, setDepth] = useState(120)
   const pages: Stop[] = [...stops, { id: 'summary', short: 'Summary', q: 'What this means for you', answer: summary, status: null, body: end }]
   const n = pages.length
+  const [first] = useState(() => !read(PHONE_INTRO_KEY, false))
 
   useLayoutEffect(() => {
     const p = pager.current!
@@ -366,8 +385,25 @@ function Transect({ stops, summary, end, low }: { stops: Stop[]; summary: string
     const measure = () => setDepth(Math.ceil(Math.max(...heads.map((h) => h.offsetTop + h.offsetHeight))))
     const ro = new ResizeObserver(measure)
     heads.forEach((h) => ro.observe(h))
-    return () => (p.removeEventListener('scroll', onScroll), ro.disconnect())
-  }, [])
+    // The swipe hint, first report only: the pages slide ~24px toward the next one and back, once, the marker with them.
+    // On the pages' x, not scrollLeft, which scroll-snap would pull back. Any touch ends it at once.
+    let nudge: gsap.core.Tween | undefined
+    const stop = () => nudge?.progress(1)
+    if (first) {
+      write(PHONE_INTRO_KEY, true)
+      if (!prefersReducedMotion()) {
+        const kids = [...p.children]
+        const shift = { x: 0 }
+        nudge = gsap.to(shift, {
+          x: 24, duration: 0.45, ease: 'power2.inOut', yoyo: true, repeat: 1, delay: 1,
+          onUpdate: () => (gsap.set(kids, { x: -shift.x }), setX(((p.scrollLeft + shift.x) / p.clientWidth) * 100)),
+          onComplete: () => (gsap.set(kids, { clearProps: 'transform' }), onScroll()),
+        })
+        p.addEventListener('pointerdown', stop, { once: true })
+      }
+    }
+    return () => (p.removeEventListener('scroll', onScroll), p.removeEventListener('pointerdown', stop), stop(), ro.disconnect())
+  }, [first])
 
   const go = (k: number, focus = false) => {
     const p = pager.current!
@@ -404,13 +440,21 @@ function Transect({ stops, summary, end, low }: { stops: Stop[]; summary: string
               onClick={() => go(k)}
               className="relative flex h-[54px] cursor-pointer flex-col items-center gap-1 pt-1 outline-offset-[-2px]"
             >
-              <StationDot status={s.status} end={k === n - 1} />
+              <StationDot mark={markOf(s, k === n - 1)} />
               <span className={`text-[clamp(0.625rem,3.05vw,0.71875rem)] leading-none tracking-[-0.01em] whitespace-nowrap transition-colors duration-200 ${on ? 'font-semibold text-forest' : 'font-medium text-ink-mute'}`}>{s.short}</span>
               {s.status && <span className="sr-only">: {LABEL[s.status]}</span>}
+              {s.alert && <span className="sr-only">: high</span>}
             </button>
           )
         })}
       </div>
+      {first && (
+        <ul aria-label="What the marks mean" className="flex shrink-0 flex-wrap justify-center gap-x-3 gap-y-1 px-4 pb-1 text-[0.6875rem] leading-none text-ink-mute">
+          {LEGEND.map(([m, label]) => (
+            <li key={m} className="flex items-center gap-1"><span aria-hidden="true"><StationDot mark={m} small /></span>{label}</li>
+          ))}
+        </ul>
+      )}
 
       {/* The sheet's peek ends at the same depth on every page (the flood page's Watch button fits), so swiping between
           stations never moves the sheet. The loading view puts it at the same depth, so nothing moves when answers land */}

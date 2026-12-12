@@ -8,7 +8,7 @@ import { currentUser, deleteReport, loadReports, logOut, read, saveReport, sha25
 import { DRAW_ZOOM, PlotMap, type Layer, type PlotMapHandle, type Tool } from './PlotMap'
 import { HINTS, TOUCH_HINTS } from './hints'
 import { MapTopBar, PlaceSearch, ToolRail, ToolStrip, type Recent } from './Toolbar'
-import { Sheet } from './Sheet'
+import { Sheet } from './BottomSheet'
 import { answerCard, ReportView, TAB_W, tabCols, tabLook, tabRow, type Browsing, type SimilarState } from './Answers'
 import { FloodPlayer, type Floods } from './Floods'
 import { ArrowButton } from './Buttons'
@@ -514,7 +514,7 @@ export function ReportPage() {
               <a href="/" aria-label="LandHorizon home" className="grid size-11 shrink-0 place-items-center rounded-lg">
                 <LogoMark className="h-7 w-auto text-green-mid" />
               </a>
-              <PlaceSearch onPick={(bbox) => (setSheetUp(false), map.current?.fitBounds(bbox))} />
+              <PlaceSearch short onPick={(bbox) => (setSheetUp(false), map.current?.fitBounds(bbox))} />
               {MOCK && <span className="shrink-0 rounded-[5px] bg-[#b3261e] px-1.5 py-1 text-[0.6875rem] font-bold text-white" title="Mock data: not a real answer">MOCK</span>}
               <button
                 type="button"

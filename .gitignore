@@ -38,3 +38,6 @@ checks/*/run*/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Design-skill critique snapshots (impeccable)
+.impeccable/
