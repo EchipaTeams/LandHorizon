@@ -6,7 +6,7 @@ import { LogoMark } from './Logo'
 /* Every screen size (desktop since 2026-11-27, phones and tablets since 2026-11-29, Sara): a chat between a buyer and
    the seller. The buyer asks the question everyone asks, the seller answers honestly from memory, the buyer sends what
    the radar saw. The record is the landing's sample plot: 120 months, 2016–2025, standing water in April 2016 and
-   March–April 2021 (same as Four answers). The old phone list of three risks + photo was removed. */
+   March–April 2021 (same as Six answers). The old phone list of three risks + photo was removed. */
 const MONTHS = 120
 const WET = new Set([3, 62, 63])
 
@@ -227,7 +227,7 @@ export function BlindSpots() {
               href="#checks"
               className="blind-more relative mt-6 inline-flex items-center gap-1.5 text-[0.9375rem] font-medium text-green-mid transition-colors after:absolute after:-inset-x-2 after:-inset-y-3 hover:text-forest"
             >
-              See all four answers
+              See all six answers
               <ArrowDown weight="bold" className="size-3.5" aria-hidden="true" />
             </a>
           </div>
@@ -351,7 +351,7 @@ export function BlindSpots() {
             href="#checks"
             className="blind-more relative mt-4 inline-flex items-center gap-1.5 text-[0.9375rem] font-medium text-green-mid transition-colors after:absolute after:-inset-x-2 after:-inset-y-3 hover:text-forest"
           >
-            See all four answers
+            See all six answers
             <ArrowDown weight="bold" className="size-3.5" aria-hidden="true" />
           </a>
         </div>

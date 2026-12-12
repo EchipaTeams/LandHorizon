@@ -20,7 +20,7 @@ const NAV_OFFSET = 96
 /** Hovering or clicking within this many px of a tick counts as that tick */
 const TICK_REACH = 14
 
-/** Position in the document, ignoring transforms (the "Four answers" sheet is moved by a scroll animation) */
+/** Position in the document, ignoring transforms (the "Six answers" sheet is moved by a scroll animation) */
 function docTop(el: HTMLElement) {
   let y = 0
   for (let e: HTMLElement | null = el; e; e = e.offsetParent as HTMLElement | null) y += e.offsetTop
@@ -229,7 +229,7 @@ export function ScrollRail() {
   }, [])
 
   return (
-    // Centred in the 24 px gap between the framed sections (hero photo, "Four answers" sheet, data panel) and the
+    // Centred in the 24 px gap between the framed sections (hero photo, "Six answers" sheet, data panel) and the
     // screen edge: rail centre 12 px from the edge (3 + 5 + 4), so the 14 px bar keeps 5 px on each side.
     <div
       ref={wrap}
